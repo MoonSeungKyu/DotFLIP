@@ -1,4 +1,5 @@
 <title>DotFLIP</title>
+<meta name="app-version" content="1.4.0">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -599,6 +600,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;letter
 .menu-list button:hover kbd,.menu-list button:focus-visible kbd{color:rgba(255,255,255,.8)}
 .tool-menu button[aria-checked="true"]{background:rgba(255,255,255,.1)}
 .menu-sep{background:rgba(255,255,255,.1);margin:5px 8px}
+.menu-list button.menu-ver,.menu-list button.menu-ver:hover{background:none;color:var(--dim);cursor:default;font-size:11.5px}
 .toast{border-radius:10px;padding:9px 16px}
 #dockGhost{border-radius:7px}
 /* 버튼 */
@@ -1002,6 +1004,9 @@ canvas,.st-card img{image-rendering:pixelated}
         <button class="menu-top" id="menuHelp" aria-haspopup="menu" aria-expanded="false" aria-controls="menuHelpList">도움말</button>
         <div class="menu-list" id="menuHelpList" role="menu" hidden>
           <button role="menuitem" id="btnHelp" data-kcmd="app.help"><span>단축키 및 사용법</span><kbd>F1</kbd></button>
+          <div class="menu-sep" role="separator"></div>
+          <button role="menuitem" id="verWeb" class="menu-ver" disabled><span>버전</span></button>
+          <button role="menuitem" id="verApp" class="menu-ver" disabled hidden><span>앱 본체</span></button>
         </div>
       </div>
     </nav>
@@ -3212,14 +3217,14 @@ $('helpForm').addEventListener('submit',e=>e.preventDefault());
 $('helpModal').addEventListener('pointerdown',e=>{ if(e.target.id==='helpModal') $('helpModal').hidden=true; });
 const MENUS=[...document.querySelectorAll('.menu')].map(m=>({top:m.querySelector('.menu-top'),list:m.querySelector('.menu-list')}));
 function closeMenus(){ MENUS.forEach(m=>{ m.list.hidden=true; m.top.setAttribute('aria-expanded',false); }); }
-function openMenu(m){ closeMenus(); m.list.hidden=false; m.top.setAttribute('aria-expanded',true); m.list.querySelector('button').focus(); }
+function openMenu(m){ closeMenus(); m.list.hidden=false; m.top.setAttribute('aria-expanded',true); m.list.querySelector('button:not(:disabled)').focus(); }
 function setMenu(open){ open?openMenu(MENUS[0]):closeMenus(); }
 MENUS.forEach((m,mi)=>{
   m.top.addEventListener('click',e=>{ e.stopPropagation(); m.list.hidden?openMenu(m):closeMenus(); });
   m.top.addEventListener('pointerenter',()=>{ if(MENUS.some(o=>!o.list.hidden)&&m.list.hidden) openMenu(m); });
   m.list.addEventListener('click',e=>{ const b=e.target.closest('button'); if(b&&b.getAttribute('role')!=='menuitemcheckbox') closeMenus(); });
   m.list.addEventListener('keydown',e=>{
-    const items=[...m.list.querySelectorAll('button')], i=items.indexOf(document.activeElement);
+    const items=[...m.list.querySelectorAll('button:not(:disabled)')], i=items.indexOf(document.activeElement);
     if(e.key==='ArrowDown'){ e.preventDefault(); items[(i+1)%items.length].focus(); }
     else if(e.key==='ArrowUp'){ e.preventDefault(); items[(i-1+items.length)%items.length].focus(); }
     else if(e.key==='ArrowRight'){ e.preventDefault(); openMenu(MENUS[(mi+1)%MENUS.length]); }
@@ -3228,6 +3233,10 @@ MENUS.forEach((m,mi)=>{
   });
 });
 document.addEventListener('pointerdown',e=>{ if(!e.target.closest('.menu')) closeMenus(); });
+// 도움말 메뉴의 버전 표시: 웹(이 HTML) 버전은 <meta name="app-version">, 앱에서 실행 중이면 앱 본체(데스크톱·안드로이드) 버전도
+(()=>{ const v=(document.querySelector('meta[name=app-version]')||{}).content||'?', D=window.emberDesktop, a=D&&D.appVersion;
+  $('verWeb').firstChild.textContent='버전 '+v;
+  if(a){ const b=$('verApp'); b.firstChild.textContent='앱 본체 '+a; b.hidden=false; } })();
 
 
 
