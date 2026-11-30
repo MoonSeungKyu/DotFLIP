@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.4.1">
+<meta name="app-version" content="1.5.0">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -850,6 +850,7 @@ canvas,.st-card img{image-rendering:pixelated}
           <button role="menuitem" id="btnCanvasSize" data-kcmd="file.cvsize"><span>캔버스 크기…</span><kbd>Ctrl+Alt+C</kbd></button>
           <div class="menu-sep" role="separator"></div>
           <button role="menuitem" id="btnSave" data-kcmd="file.save"><span>프로젝트 저장</span><kbd>Ctrl+S</kbd></button>
+          <button role="menuitem" id="btnSaveAs" data-kcmd="file.saveAs"><span>다른 이름으로 저장…</span><kbd>Ctrl+Shift+S</kbd></button>
           <div class="menu-sep" role="separator"></div>
           <button role="menuitem" id="btnSheet" data-kcmd="file.sheet"><span>스프라이트 시트 내보내기…</span><kbd>Ctrl+E</kbd></button>
           <button role="menuitem" id="btnSeq" data-kcmd="file.seq"><span>PNG 시퀀스 내보내기…</span><kbd>Ctrl+Shift+E</kbd></button>
@@ -3115,6 +3116,7 @@ const CMDS=[
   ['파일','file.open','프로젝트 열기…',['Ctrl+O'],clickId('btnOpen')],
   ['파일','file.import','PNG 불러오기…',['Ctrl+I'],clickId('btnImport')],
   ['파일','file.save','프로젝트 저장',['Ctrl+S'],clickId('btnSave')],
+  ['파일','file.saveAs','다른 이름으로 저장…',['Ctrl+Shift+S'],clickId('btnSaveAs')],
   ['파일','file.sheet','스프라이트 시트 내보내기…',['Ctrl+E'],clickId('btnSheet')],
   ['파일','file.seq','PNG 시퀀스 내보내기…',['Ctrl+Shift+E'],clickId('btnSeq')],
   ['창','menu.file','파일 메뉴 열기',['Alt+F'],()=>toggleMenu('menuFile')],
@@ -3248,10 +3250,10 @@ function db(){ if(!dbP) dbP=new Promise((res,rej)=>{ const r=indexedDB.open('emb
 const tx=(store,mode,fn)=>db().then(d=>new Promise((res,rej)=>{ const t=d.transaction(store,mode), o=t.objectStore(store); const out=fn(o); t.oncomplete=()=>res(out&&out.result!==undefined?out.result:out); t.onerror=()=>rej(t.error); }));
 const dbAll=store=>tx(store,'readonly',o=>o.getAll()).then(r=>(r||[]).sort((a,b)=>b.time-a.time)).catch(()=>[]);
 function thumbURL(){ const c=mk(96,96), x=c.getContext('2d'), t=mk(); fillBg(t.getContext('2d'),'dark'); composite(t.getContext('2d'),S.cur,false); const k=Math.min(96/S.W,96/S.H); x.drawImage(t,(96-S.W*k)/2,(96-S.H*k)/2,S.W*k,S.H*k); return c.toDataURL('image/png'); }
-async function dbPut(store,name,data){
+async function dbPut(store,name,data,file){
   try{ const keep=store==='recent'?12:Math.max(1,BK.max|0); const all=await dbAll(store);
     const old=store==='recent'?all.filter(r=>r.name===name):[];
-    await tx(store,'readwrite',o=>{ old.forEach(r=>o.delete(r.id)); o.add({name,time:Date.now(),size:`${S.W}×${S.H} · ${S.N}프레임`,thumb:thumbURL(),data}); });
+    await tx(store,'readwrite',o=>{ old.forEach(r=>o.delete(r.id)); const rec={name,time:Date.now(),size:`${S.W}×${S.H} · ${S.N}프레임`,thumb:thumbURL(),data}; try{ o.add(file?{...rec,file}:rec); }catch(_){ o.add(rec); } });
     const rest=(await dbAll(store)).slice(keep); if(rest.length) await tx(store,'readwrite',o=>rest.forEach(r=>o.delete(r.id)));
   }catch(_){ if(store==='backup') toast('백업을 저장하지 못했어요 (브라우저 저장 공간 확인)'); }
 }
@@ -3265,7 +3267,7 @@ async function renderList(){
   rows.forEach(r=>{ const it=document.createElement('div'); it.className='pl-it';
     it.innerHTML='<img alt=""><div class="pl-info"><b></b><span></span></div><button type="button" class="btn sm pl-open">열기</button><button type="button" class="ibtn pl-del" aria-label="목록에서 지우기" title="목록에서 지우기">✕</button>';
     it.querySelector('img').src=r.thumb||''; it.querySelector('b').textContent=r.name; it.querySelector('span').textContent=`${fmtT(r.time)} · ${r.size||''}`;
-    it.querySelector('.pl-open').onclick=async()=>{ try{ await deserialize(r.data); $('listModal').hidden=true; toast(store==='recent'?`${r.name}을(를) 열었어요`:`${fmtT(r.time)} 백업으로 복원했어요`); }catch(_){ toast('열지 못했어요'); } };
+    it.querySelector('.pl-open').onclick=async()=>{ try{ await deserialize(r.data); setDoc(store==='recent'?{name:r.name,ref:r.file||null}:null); $('listModal').hidden=true; toast(store==='recent'?`${r.name}을(를) 열었어요`:`${fmtT(r.time)} 백업으로 복원했어요`); }catch(_){ toast('열지 못했어요'); } };
     it.querySelector('.pl-del').onclick=async()=>{ await tx(store,'readwrite',o=>o.delete(r.id)); renderList(); };
     box.append(it); });
 }
@@ -3678,7 +3680,7 @@ async function showStart(){ const el=$('startScreen'); el.hidden=false; const bo
   if(!rows.length){ box.innerHTML='<p class="hint">아직 최근 작업이 없어요. 프로젝트를 저장하거나 열면 여기에 보여요.</p>'; return; }
   rows.forEach(r=>{ const b=document.createElement('button'); b.type='button'; b.className='st-card'; b.title=r.label+' 열기';
     b.innerHTML='<img alt=""><b></b><span></span>'; b.querySelector('img').src=r.thumb||''; b.querySelector('b').textContent=r.label; b.querySelector('span').textContent=`${fmtT(r.time)} · ${r.size||''}`;
-    b.onclick=async()=>{ try{ await deserialize(r.data); toast(`${r.label} 열었어요`); }catch(_){ toast('열지 못했어요'); } };
+    b.onclick=async()=>{ try{ await deserialize(r.data); setDoc(r.store==='recent'?{name:r.name,ref:r.file||null}:null); toast(`${r.label} 열었어요`); }catch(_){ toast('열지 못했어요'); } };
     box.append(b); }); }
 on('stNew',()=>$('btnNew').click());
 on('stOpen',()=>$('btnOpen').click());
@@ -3760,7 +3762,7 @@ $('newForm').addEventListener('submit',e=>{
 function newProject(w,h,n){
   setPlaying(false); S.W=w; S.H=h; S.N=n; S.rFull=true; resetBuffers();
   S.layers=[]; S.layers.push(newLayer('레이어 1')); S.layer=0; S.cur=0; undo.length=0; redo.length=0;
-  S.isSample=false; $('sampleNote').hidden=true; S.zoom=0; applyZoom(); refreshAll(); dirty();
+  S.isSample=false; $('sampleNote').hidden=true; S.zoom=0; applyZoom(); refreshAll(); dirty(); setDoc(null);
 }
 
 /* ================= 파일 ================= */
@@ -3873,12 +3875,59 @@ $('exForm').addEventListener('submit',async e=>{
   }
   toast(`PNG ${fr.length}장을 저장했어요`);
 });
-on('btnSave',()=>{ const nm=`${baseName()}_project.${window.emberDesktop?'efl':'json'}`, data=serialize(); saveFile(nm,new Blob([JSON.stringify(data)],{type:'application/json'})); dbPut('recent',nm,data); });
-on('btnOpen',()=>$('fileOpen').click());
+/* ---- 프로젝트 파일 (포토샵식) ----
+   저장(Ctrl+S): 열었거나 저장한 파일이 있으면 묻지 않고 그 파일에 덮어쓰기. 처음이면 위치·이름을 물음
+   다른 이름으로 저장(Ctrl+Shift+S): 항상 위치·이름을 묻고, 이후 저장은 새 파일로
+   docFile.ref = 데스크톱 앱 경로 · 안드로이드 uri (문자열) / 브라우저 FileSystemFileHandle (File System Access API) */
+let docFile=null;
+function setDoc(f){ docFile=f&&f.name?{name:f.name,ref:f.ref||null}:null; document.title=(docFile?docFile.name+' - ':'')+'DotFLIP'; }
+const fsaOK=()=>{ try{ return typeof window.showSaveFilePicker==='function'&&window.self===window.top; }catch(_){ return false; } };
+const PJ_TYPES=[{description:'DotFLIP 프로젝트',accept:{'application/json':['.efl','.json']}}];
+async function fsaWrite(h,text){
+  if(h.queryPermission&&(await h.queryPermission({mode:'readwrite'}))!=='granted'&&(await h.requestPermission({mode:'readwrite'}))!=='granted') throw new Error('perm');
+  const w=await h.createWritable(); await w.write(text); await w.close();
+}
+async function saveProject(as){
+  const D=window.emberDesktop, data=serialize(), json=JSON.stringify(data);
+  const nm=(docFile&&docFile.name)||`${baseName()}_project.${(D||fsaOK())?'efl':'json'}`;
+  const ref=as||!docFile?null:docFile.ref;
+  let res=null;
+  if(D&&D.saveAt){ // 데스크톱 앱 · 안드로이드 (새 앱 본체)
+    let r; try{ r=await D.saveAt(typeof ref==='string'?ref:null,nm,new TextEncoder().encode(json),!!as); }catch(_){ r=null; }
+    if(r&&r.status==='cancel'){ toast('저장을 취소했어요'); return; }
+    if(!r||r.status!=='ok'){ if(ref){ toast('원래 파일에 저장하지 못해서 새로 저장할 위치를 물어요'); return saveProject(true); } toast('저장하지 못했어요'); return; }
+    res={name:r.name||nm,ref:r.path||null};
+  } else if(fsaOK()){ // 크롬·엣지 (옛 데스크톱 앱도 여기서 시도하고, 안 되면 아래 기존 저장으로)
+    try{ let h=ref&&typeof ref==='object'?ref:null, fresh=!h;
+      if(fresh) h=await window.showSaveFilePicker({suggestedName:nm,types:PJ_TYPES});
+      try{ await fsaWrite(h,json); }catch(err){ if(fresh) throw err; toast('원래 파일에 저장하지 못해서 새로 저장할 위치를 물어요'); return saveProject(true); }
+      res={name:h.name,ref:h};
+    }catch(err){ if(err&&err.name==='AbortError'){ toast('저장을 취소했어요'); return; } if(!D){ toast('저장하지 못했어요'); return; } }
+  }
+  if(res) toast(res.name+' 저장했어요');
+  else{ if(await saveFile(nm,new Blob([json],{type:'application/json'}))!=='ok') return; res={name:nm,ref:null}; } // 파일에 직접 쓸 수 없는 환경: 다운로드
+  setDoc(res); dbPut('recent',res.name,data,res.ref);
+}
+async function openProjectText(text,name,ref){
+  let data; try{ data=JSON.parse(text); await deserialize(data); }catch(_){ toast('이 파일은 DotFLIP 프로젝트가 아니에요'); return; }
+  setDoc({name,ref}); toast('프로젝트를 열었어요'); dbPut('recent',name,data,ref);
+}
+async function openProject(){
+  const D=window.emberDesktop;
+  if(D&&D.openProject){ let r; try{ r=await D.openProject(); }catch(_){ r={error:1}; } if(!r) return; if(r.error||r.text==null){ toast('열지 못했어요'); return; } return openProjectText(r.text,r.name,r.path); }
+  if(fsaOK()&&typeof window.showOpenFilePicker==='function'){
+    try{ const [h]=await window.showOpenFilePicker({types:PJ_TYPES}); const f=await h.getFile(); return openProjectText(await f.text(),f.name,h); }
+    catch(err){ if(err&&err.name==='AbortError') return; if(!D){ toast('열지 못했어요'); return; } }
+  }
+  $('fileOpen').click();
+}
+on('btnSave',()=>saveProject(false));
+on('btnSaveAs',()=>saveProject(true));
+on('btnOpen',()=>openProject());
 $('fileOpen').onchange=async e=>{
   const f=e.target.files[0]; e.target.value=''; if(!f) return;
-  try{ const data=JSON.parse(await f.text()); await deserialize(data); toast('프로젝트를 열었어요'); dbPut('recent',f.name,data); }
-  catch(_){ toast('이 파일은 DotFLIP 프로젝트가 아니에요'); }
+  const D=window.emberDesktop; let ref=null; try{ if(D&&D.opened) ref=D.opened()||null; }catch(_){} // 안드로이드: 고른 파일 uri
+  openProjectText(await f.text(),f.name,ref);
 };
 on('btnImport',()=>$('fileImport').click());
 $('fileImport').onchange=async e=>{
