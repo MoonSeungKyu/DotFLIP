@@ -2,10 +2,10 @@
 
 EmberFLIP을 바탕으로 만든 픽셀아트 전용 플립북 툴. 모든 도구가 정확한 픽셀 격자 단위로 동작.
 
-- **웹버전**: https://moonseungkyu.github.io/DotFLIP/
-- **현재 버전**: 윈도우 1.1.1 · 맥 1.1.0 · 안드로이드 1.2.1 설치됨, 1.3.0 (자동 업데이트) 준비됨
-- **다운로드**: [Releases](https://github.com/MoonSeungKyu/DotFLIP/releases/latest)에서 윈도우(`DotFLIP-win-x64.zip`) · 맥 Apple 칩(`DotFLIP-mac-arm64.zip`) · 안드로이드(`DotFLIP-android.apk`)를 받습니다
-- **자매 툴**: [EmberFLIP](https://github.com/moonseungkyu/emberflip)
+- **웹버전**: https://zetmasin.github.io/DotFLIP/
+- **현재 버전**: 윈도우 1.1.2 · 맥 1.1.0 · 안드로이드 1.2.1 설치됨, 1.3.0 (자동 업데이트) 준비됨
+- **다운로드**: [Releases](https://github.com/ZETMASIN/DotFLIP/releases/latest)에서 윈도우(`DotFLIP-win-x64.zip`) · 맥 Apple 칩(`DotFLIP-mac-arm64.zip`) · 안드로이드(`DotFLIP-android.apk`)를 받습니다
+- **자매 툴**: [EmberFLIP](https://github.com/ZETMASIN/EmberFLIP)
 
 데스크톱·안드로이드 앱은 이 저장소 `main` 브랜치 루트의 `index.html`을 받아 자동 업데이트합니다. **`index.html`, `.nojekyll`은 옮기거나 지우지 마세요.**
 
