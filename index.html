@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.4.1">
+<meta name="app-version" content="1.4.2">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -475,7 +475,6 @@ details.card>summary .right{margin-left:auto;letter-spacing:0;font-weight:400}
 .rt .bar:hover,.rt.drag .bar{background:#8a8a8a}
 .rt .hd{position:absolute;top:-3px;width:8px;height:16px;background:#e2e2e2;border-radius:2px;cursor:ew-resize}
 .rt .hd.a{left:-1px}.rt .hd.b{right:-1px}
-.cell.x::after{content:"×";color:#b0b0b0;font-size:14px;font-family:var(--font-ui)}
 
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;z-index:20;padding:16px}
 .modal form{width:min(360px,100%);padding:16px;display:flex;flex-direction:column;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:6px}
@@ -922,7 +921,7 @@ canvas,.st-card img{image-rendering:pixelated}
           <button role="menuitem" data-cmd="cel.new"><span>새 셀</span><kbd></kbd></button>
           <button role="menuitem" data-cmd="cel.next"><span>다음 프레임에 새 셀</span><kbd></kbd></button>
           <button role="menuitem" data-cmd="cel.dup"><span>셀 복제</span><kbd></kbd></button>
-          <button role="menuitem" data-cmd="cel.blank"><span>빈 셀 (×)</span><kbd></kbd></button>
+          <button role="menuitem" data-cmd="cel.blank"><span>빈 셀</span><kbd></kbd></button>
           <button role="menuitem" data-cmd="cel.hold"><span>셀 지정 해제</span><kbd></kbd></button>
           <button role="menuitem" data-cmd="cel.clear"><span>셀 내용 지우기</span><kbd></kbd></button>
           <button role="menuitem" data-cmd="cel.tween"><span>중간 셀 자동 생성 (디졸브)</span><kbd></kbd></button>
@@ -1196,7 +1195,7 @@ canvas,.st-card img{image-rendering:pixelated}
         <button class="btn sm" id="cNew" title="현재 칸에 새 셀">새 셀</button>
         <button class="btn sm" id="cNext" title="다음 프레임에 새 셀 (N)">다음에 새 셀</button>
         <button class="btn sm" id="cDup" title="현재 셀을 다음 프레임에 복제 (Shift+D)">셀 복제</button>
-        <button class="btn sm" id="cBlank" title="이 프레임부터 비우기">빈 셀 ×</button>
+        <button class="btn sm" id="cBlank" title="이 프레임부터 비우기">빈 셀</button>
         <button class="btn sm" id="cHold" title="셀 지정을 지우고 앞 셀을 이어서 표시">지정 해제</button>
         <button class="btn sm" id="cClear">내용 지우기</button>
         <button class="btn sm" id="cTween" title="현재 셀과 다음 셀 사이의 빈 프레임을 디더 디졸브 중간 셀로 채우기 (반투명 없이 픽셀 단위로 섞어요)">중간 셀 자동</button>
@@ -1423,6 +1422,8 @@ try{ Object.assign(GRID,JSON.parse(localStorage.getItem('emberpix-grid')||'{}'))
 
 function mk(w=S.W,h=S.H){ const c=document.createElement('canvas'); c.width=w; c.height=h; return c; }
 function newCel(){ const c=mk(); c._v=0; return c; }
+// 새 셀은 항상 1프레임 길이로: 바로 다음 칸이 비어 있으면(앞 셀이 이어지는 칸) 빈 칸(X)으로 막아 노출을 끊음
+function putCel(l,f,c){ l.cels[f]=c; if(f+1<S.N&&l.cels[f+1]==null) l.cels[f+1]='X'; return c; }
 const isCel=c=>c instanceof HTMLCanvasElement;
 function resetBuffers(){
   VK=Math.max(1,Math.min(32,Math.floor(1536/Math.max(S.W,S.H))));
@@ -1781,7 +1782,7 @@ function paintOnCel(fn){
   const l=L(); if(!l.visible){ toast('숨긴 레이어에는 칠할 수 없어요'); return false; }
   let cel=resolve(l,S.cur);
   if(!cel&&l.alock){ toast('알파 잠금 중이에요. 빈 셀에는 칠할 수 없어요'); return false; }
-  if(!cel){ pushUndo(snap()); l.cels[S.cur]=cel=newCel(); buildTimeline(); }
+  if(!cel){ pushUndo(snap()); cel=putCel(l,S.cur,newCel()); buildTimeline(); }
   const x=cel.getContext('2d'), img0=x.getImageData(0,0,S.W,S.H); pushUndo({t:'px',c:cel,img:img0});
   x.save(); fn(x); x.restore(); if(l.alock) keepAlpha(cel,img0); cel._v++; clearSample(); render(); return true;
 }
@@ -1857,7 +1858,7 @@ view.addEventListener('pointerdown',e=>{
   if(!resolve(l,S.cur)){
     if(S.tool==='eraser') return;
     if(l.alock){ toast('알파 잠금 중이에요. 빈 셀에는 칠할 수 없어요'); return; }
-    pushUndo(snap()); l.cels[S.cur]=newCel(); buildTimeline();
+    pushUndo(snap()); putCel(l,S.cur,newCel()); buildTimeline();
   }
   view.setPointerCapture(e.pointerId);
   drawing=true; last=pt; st={q:[],pp:!!S.brush.pp&&bSize(pt.p)===1}; sctx.clearRect(0,0,S.W,S.H);
@@ -2180,11 +2181,11 @@ function updateCounts(){
 function refreshAll(){ histDirty(); normFolders(); buildTimeline(); scrollToCur(); syncLayerPanel(); buildFxPanel(); render(); }
 
 /* 셀 */
-function newCelHere(){ structural(()=>{ L().cels[S.cur]=newCel(); }); }
-function newCelNext(){ structural(()=>{ if(S.cur+1>=S.N) addFrames(1); S.cur++; L().cels[S.cur]=newCel(); }); }
+function newCelHere(){ structural(()=>{ putCel(L(),S.cur,newCel()); }); }
+function newCelNext(){ structural(()=>{ if(S.cur+1>=S.N) addFrames(1); S.cur++; putCel(L(),S.cur,newCel()); }); }
 function dupCel(){
   const src=resolve(L(),S.cur); if(!src){ toast('복제할 셀이 없어요'); return; }
-  structural(()=>{ if(S.cur+1>=S.N) addFrames(1); S.cur++; const c=newCel(); c.getContext('2d').drawImage(src,0,0); L().cels[S.cur]=c; });
+  structural(()=>{ if(S.cur+1>=S.N) addFrames(1); S.cur++; const c=newCel(); c.getContext('2d').drawImage(src,0,0); putCel(L(),S.cur,c); });
 }
 function blankCel(){ structural(()=>{ L().cels[S.cur]='X'; }); }
 function holdCel(){ if(L().cels[S.cur]==null) return; structural(()=>{ L().cels[S.cur]=null; }); }
@@ -2629,7 +2630,7 @@ function doFill(pt,grad){
     cels.forEach(({c,f})=>{ if(fillOne(c,f,pt,grad)) n++; });
     pushUndo({t:'multi',items}); clearSample(); buildTimeline(); render(); toast(`${n}개 셀에 칠했어요`); return;
   }
-  let cel=resolve(l,S.cur); if(!cel&&l.alock){ toast('알파 잠금 중이에요. 빈 셀에는 칠할 수 없어요'); return; } if(!cel){ pushUndo(snap()); l.cels[S.cur]=cel=newCel(); }
+  let cel=resolve(l,S.cur); if(!cel&&l.alock){ toast('알파 잠금 중이에요. 빈 셀에는 칠할 수 없어요'); return; } if(!cel){ pushUndo(snap()); cel=putCel(l,S.cur,newCel()); }
   const img=cel.getContext('2d').getImageData(0,0,S.W,S.H);
   if(fillOne(cel,S.cur,pt,grad)){ pushUndo({t:'px',c:cel,img}); clearSample(); buildTimeline(); render(); }
 }
@@ -3077,7 +3078,7 @@ const CMDS=[
   ['셀','cel.new','새 셀 (현재 프레임)',[],clickId('cNew')],
   ['셀','cel.next','다음 프레임에 새 셀',['N'],()=>newCelNext()],
   ['셀','cel.dup','셀 복제',['Shift+D'],()=>dupCel()],
-  ['셀','cel.blank','빈 셀 (×)',[],clickId('cBlank')],
+  ['셀','cel.blank','빈 셀',[],clickId('cBlank')],
   ['셀','cel.hold','지정 해제',[],clickId('cHold')],
   ['셀','cel.clear','셀 내용 지우기',[],clickId('cClear')],
   ['셀','cel.tween','중간 셀 자동 생성 (디졸브)',[],autoInbetween],
@@ -3542,7 +3543,7 @@ function clipPaste(){
   if(xf) xfCommit();
   const l=L(); if(!l||S.selF!=null){ toast('붙여넣을 레이어를 선택하세요'); return; }
   if(!l.visible){ toast('숨긴 레이어에는 붙여넣을 수 없어요'); return; }
-  if(!resolve(l,S.cur)){ pushUndo(snap(),'새 셀'); l.cels[S.cur]=newCel(); }
+  if(!resolve(l,S.cur)){ pushUndo(snap(),'새 셀'); putCel(l,S.cur,newCel()); }
   const cel=resolve(l,S.cur), fl=mk(), fc=fl.getContext('2d'); fc.drawImage(clip.c,0,0);
   const d=fc.getImageData(0,0,S.W,S.H).data; let x0=S.W,y0=S.H,x1=-1,y1=-1;
   for(let y=0;y<S.H;y++){ const r=y*S.W*4; for(let x=0;x<S.W;x++) if(d[r+x*4+3]){ if(x<x0) x0=x; if(x>x1) x1=x; if(y<y0) y0=y; y1=y; } }
