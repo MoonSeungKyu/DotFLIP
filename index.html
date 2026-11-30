@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.5.1">
+<meta name="app-version" content="1.5.2">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -1423,8 +1423,16 @@ try{ Object.assign(GRID,JSON.parse(localStorage.getItem('emberpix-grid')||'{}'))
 
 function mk(w=S.W,h=S.H){ const c=document.createElement('canvas'); c.width=w; c.height=h; return c; }
 function newCel(){ const c=mk(); c._v=0; return c; }
-// 새 셀은 항상 1프레임 길이로: 바로 다음 칸이 비어 있으면(앞 셀이 이어지는 칸) 빈 칸(X)으로 막아 노출을 끊음
-function putCel(l,f,c){ l.cels[f]=c; if(f+1<S.N&&l.cels[f+1]==null) l.cels[f+1]='X'; return c; }
+// 새 셀은 항상 1프레임 길이로. 그 자리에 이미 셀이 있으면(셀 시작이든 이어지는 칸이든) 덮어쓰지 않고 끼워 넣어 뒤 셀들을 한 칸씩 밈
+function putCel(l,f,c){
+  const k=resolveIdx(l,f);
+  if(k<0){ l.cels[f]=c; if(f+1<S.N&&l.cels[f+1]==null) l.cels[f+1]='X'; return c; }  // 빈 칸: 다음 칸을 빈 셀로 막음
+  let rest=l.cels[f];
+  if(rest==null){ const A=l.cels[k]; rest=newCel(); rest.getContext('2d').drawImage(A,0,0); }  // 이어지는 칸 중간: 남은 길이는 같은 그림의 셀로 이어 감
+  l.cels.splice(f,1,c,rest);
+  if(l.cels.length>S.N){ if(l.cels.slice(S.N).some(x=>x!=null)){ S.N=l.cels.length; S.layers.forEach(o=>{ if(o!==l) padLayer(o,S.N); }); } else l.cels.length=S.N; }
+  return c;
+}
 const isCel=c=>c instanceof HTMLCanvasElement;
 function resetBuffers(){
   VK=Math.max(1,Math.min(32,Math.floor(1536/Math.max(S.W,S.H))));
