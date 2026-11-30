@@ -1,0 +1,11 @@
+{
+  "name": "dotflip",
+  "productName": "DotFLIP",
+  "version": "1.1.2",
+  "description": "DotFLIP - pixel art flipbook tool",
+  "main": "main.js",
+  "author": "DotFLIP",
+  "license": "UNLICENSED",
+  "updateUrl": "https://zetmasin.github.io/DotFLIP/index.html",
+  "updateMark": "<title>DotFLIP"
+}
