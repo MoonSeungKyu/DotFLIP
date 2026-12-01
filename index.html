@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.8.6">
+<meta name="app-version" content="1.8.7">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -2275,8 +2275,8 @@ function startCelDrag(e,cell,li,f){
     if(active&&target&&ev.type==='pointerup'){
       const tl=+target.dataset.li, tf=target.classList.contains('cellx')?extF:+target.dataset.f, copy=ev.altKey; if(tf<0){ setTimeout(()=>celDragMoved=false,0); return; }
       if(tl===li){ const l=S.layers[li], e2=spanEnd(l,f); if(!copy&&tf>=f&&tf<e2){ setTimeout(()=>celDragMoved=false,0); return; }
-        const n0=S.N; structural(()=>{ S.cur=moveBlock(l,f,tf,copy); S.layer=li; });
-        if(S.N>n0) toast(`${copy?'복사해서 ':''}마지막 프레임 뒤에 두고 ${S.N}프레임으로 늘렸어요`); else toast(copy?'셀을 길이째 복사해서 끼워 넣었어요':'셀을 길이째 옮겼어요 (뒤 셀은 밀려요)'); setTimeout(()=>celDragMoved=false,0); return; }
+        const n0=S.N, gap=tf<S.N&&resolveIdx(l,tf)<0; structural(()=>{ S.cur=moveBlock(l,f,tf,copy); S.layer=li; });
+        if(S.N>n0) toast(`${copy?'복사해서 ':''}${gap?'':'마지막 프레임 뒤에 두고 '}${S.N}프레임으로 늘렸어요`); else toast(gap?(copy?'셀을 빈 자리에 복사했어요':'셀을 빈 자리로 옮겼어요'):(copy?'셀을 길이째 복사해서 끼워 넣었어요':'셀을 길이째 옮겼어요 (뒤 셀은 밀려요)')); setTimeout(()=>celDragMoved=false,0); return; }
       structural(()=>{
         const src=S.layers[li].cels[f]; let c=src;
         if(copy){ c=newCel(); c.getContext('2d').drawImage(src,0,0); } else S.layers[li].cels[f]=null;
@@ -2297,6 +2297,7 @@ function moveBlock(l,f,tf,copy){
     if(!copy) l.cels.splice(f,d); const len=l.cels.length; let pos=tf; if(pos<len) pos=len;
     for(let i=len;i<pos;i++) l.cels.push(i===len?'X':null); l.cels.push(...items);
     const nN=Math.max(S.N,l.cels.length); S.layers.forEach(o=>padLayer(o,nN)); S.N=nN; return pos; }
+  if(resolveIdx(l,tf)<0) return placeInGap(l,f,tf,copy);   // 빈 프레임에 놓으면 놓은 그 프레임으로
   const e=spanEnd(l,f), d=e-f, k=blockStart(l,tf);
   let pos=tf>f?(k<0?tf:spanEnd(l,k)):(k<0?tf:k);   // 오른쪽: 놓은 셀 뒤 / 왼쪽: 놓은 셀 앞
   const items=l.cels.slice(f,e).map(c=>{ if(copy&&isCel(c)){ const n=newCel(); n.getContext('2d').drawImage(c,0,0); return n; } return c; });
@@ -2306,6 +2307,21 @@ function moveBlock(l,f,tf,copy){
   if(l.cels.length>S.N){ const tail=l.cels.slice(S.N); if(tail.some(c=>c!=null)){ S.N=l.cels.length; S.layers.forEach(o=>{ if(o!==l) padLayer(o,S.N); }); } else l.cels.length=S.N; }
   while(l.cels.length<S.N) l.cels.push(null);
   return pos;
+}
+/* 빈 프레임(빈 셀 구간)에 놓기: 정확히 놓은 프레임에 둠. 빈 구간을 그만큼 채우고, 모자라면 뒤 셀을 그만큼만 밂 */
+function placeInGap(l,f,tf,copy){
+  const e=spanEnd(l,f), d=e-f;
+  const items=l.cels.slice(f,e).map(c=>{ if(copy&&isCel(c)){ const n=newCel(); n.getContext('2d').drawImage(c,0,0); return n; } return c; });
+  if(!copy) l.cels[f]='X';                                   // 원래 자리는 빈 프레임으로
+  let ge=tf+1; while(ge<S.N&&(l.cels[ge]==null||l.cels[ge]==='X')) ge++;
+  const fit=Math.min(d,ge-tf);
+  for(let i=0;i<fit;i++) l.cels[tf+i]=items[i];
+  if(d<ge-tf) l.cels[tf+d]='X';                              // 남은 빈 구간은 계속 비워 둠
+  else if(d>fit){ l.cels.splice(ge,0,...items.slice(fit));
+    const tail=l.cels.slice(S.N); if(tail.some(c=>c!=null)){ S.N=l.cels.length; S.layers.forEach(o=>{ if(o!==l) padLayer(o,S.N); }); } else l.cels.length=S.N; }
+  while(l.cels.length<S.N) l.cels.push(null);
+  for(let i=S.N-1;i>0;i--) if(l.cels[i]==='X'&&resolveIdx(l,i-1)<0) l.cels[i]=null;   // 겹친 빈 표시 정리
+  return tf;
 }
 /* 셀 길이 (노출 프레임 수) */
 function spanEnd(l,f){ let e=f+1; while(e<S.N&&l.cels[e]==null) e++; return e; }
