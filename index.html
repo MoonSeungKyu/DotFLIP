@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.8.2">
+<meta name="app-version" content="1.8.3">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -1641,15 +1641,28 @@ function groupOut(F,a,b,f,live){
 function composite(ctx,f,live){ drawRange(ctx,0,S.layers.length-1,f,live,0); }
 const BG={dark:'#000',gray:'#5a5a5a',white:'#fff'};
 function fillBg(ctx,key){ ctx.clearRect(0,0,S.W,S.H); const c=BG[key]||(/^#/.test(key)?key:null); if(c){ ctx.fillStyle=c; ctx.fillRect(0,0,S.W,S.H); } }
-let onionBuf=null;
+let onionBuf=null, onionClipBuf=null;
+/* 어니언 스킨은 실제로 보이는 것만: 숨긴 레이어·숨긴 폴더 안 레이어는 빼고, 클리핑된 레이어는 그 프레임의 베이스로 잘라서 보여줘요 */
+function effVis(li){ const l=S.layers[li]; if(!l||!l.visible) return false; if(l.folder!=null){ const F=getF(l.folder); if(F&&!F.visible) return false; } return true; }
+function onionSrc(li,f){
+  const l=S.layers[li], cel=resolve(l,f); if(!cel) return null;
+  if(!clipOn(li)) return cel;
+  let b=li-1; while(clipOn(b)) b--; const bl=S.layers[b]; let base;
+  if(l.folder==null&&bl.folder!=null){ const F=getF(bl.folder); if(!F||!F.visible) return null; const r=fRange(F.id); base=groupOut(F,r[0],r[1],f,false); }
+  else { if(!effVis(b)) return null; base=layerSrc(bl,b,f,false); }
+  if(!base) return null;
+  if(!onionClipBuf||onionClipBuf.width!==S.W||onionClipBuf.height!==S.H) onionClipBuf=mk();
+  const x=onionClipBuf.getContext('2d'); x.save(); x.globalCompositeOperation='copy'; x.drawImage(cel,0,0); x.globalCompositeOperation='destination-in'; x.drawImage(base,0,0); x.restore();
+  return onionClipBuf;
+}
 function drawOnion(f,alpha,color){
   let cel;
   if(S.onionAll){
     if(!onionBuf||onionBuf.width!==S.W||onionBuf.height!==S.H) onionBuf=mk();
     const x=onionBuf.getContext('2d'); x.clearRect(0,0,S.W,S.H); let any=false;
-    for(const l of S.layers){ if(!l.visible) continue; const c=resolve(l,f); if(!c||c===resolve(l,S.cur)) continue; x.globalAlpha=l.opacity; x.drawImage(c,0,0); any=true; }
+    S.layers.forEach((l,li)=>{ if(!effVis(li)) return; const c=resolve(l,f); if(!c||c===resolve(l,S.cur)) return; const o=onionSrc(li,f); if(!o) return; x.globalAlpha=l.opacity; x.drawImage(o,0,0); any=true; });
     x.globalAlpha=1; if(!any) return; cel=onionBuf;
-  } else { const l=L(); cel=resolve(l,f); if(!cel||cel===resolve(l,S.cur)) return; }
+  } else { const l=L(), c=resolve(l,f); if(!c||c===resolve(l,S.cur)||!effVis(S.layer)) return; cel=onionSrc(S.layer,f); if(!cel) return; }
   if(S.onionTint){
     tintCtx.globalCompositeOperation='copy'; tintCtx.drawImage(cel,0,0);
     tintCtx.globalCompositeOperation='source-atop'; tintCtx.fillStyle=color; tintCtx.globalAlpha=.8; tintCtx.fillRect(0,0,S.W,S.H); tintCtx.globalAlpha=1;
