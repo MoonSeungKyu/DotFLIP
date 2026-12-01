@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.8.5">
+<meta name="app-version" content="1.8.6">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -1860,7 +1860,10 @@ function drawLassoPath(ctx){
   if(lassoPts.length<2) return; const t=screenPx();
   ctx.save(); pathPoly(ctx,lassoPts);
   if(lassoMode==='fill'){ ctx.globalAlpha=.45*S.brush.opacity; ctx.fillStyle=S.color; ctx.fill(); ctx.globalAlpha=1; }
-  ctx.lineWidth=t; ctx.setLineDash([]); ctx.strokeStyle='#000'; ctx.stroke(); ctx.setLineDash([4*t,4*t]); ctx.strokeStyle='#fff'; ctx.stroke(); ctx.restore();
+  /* 그리는 중에는 포토샵처럼 실선: 검은 테두리 + 흰 심(어떤 배경에서도 보임). 확정 뒤에는 마칭 앤츠 */
+  ctx.setLineDash([]); ctx.lineJoin='round'; ctx.lineCap='round';
+  ctx.lineWidth=3*t; ctx.strokeStyle='rgba(0,0,0,.85)'; ctx.stroke();
+  ctx.lineWidth=1.25*t; ctx.strokeStyle='#fff'; ctx.stroke(); ctx.restore();
 }
 setInterval(()=>{ if(sel.has&&!S.playing&&!drawing&&document.visibilityState==='visible'){ antsOff=(antsOff+1)%8; requestRender(); } },140);
 function paintOnCel(fn){
