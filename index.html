@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.8.7">
+<meta name="app-version" content="1.9.1">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -1435,6 +1435,34 @@ canvas,.st-card img{image-rendering:pixelated}
 /* DotFLIP: 모든 2D 캔버스는 기본으로 최근접(안티앨리어싱 없는 픽셀) 확대 · 축소 */
 { const gc=HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext=function(t,o){ const c=gc.call(this,t,o); if(c&&t==='2d') c.imageSmoothingEnabled=false; return c; }; }
 const BAYER=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+/* ===== 바깥 창 바탕: 패널을 앱 밖 별도 창으로 옮겨도 원래처럼 동작하게 =====
+   패널 요소를 새 창 문서로 그대로 옮기므로, 이 문서의 id·선택자 찾기는 바깥 창 문서까지 찾고,
+   window·document에 단 입력 이벤트(포인터·키·클릭)는 열린 바깥 창에도 똑같이 연결 */
+const XW=new Set(); let xwDoc=null;
+const xwDocs=()=>{ const r=[]; XW.forEach(w=>{ try{ if(w.closed) XW.delete(w); else r.push(w.document); }catch(_){ XW.delete(w); } }); return r; };
+const evDoc=()=>{ try{ if(xwDoc&&xwDoc.defaultView&&!xwDoc.defaultView.closed) return xwDoc; }catch(_){} return document; }; // 지금 조작 중인 창의 문서
+{ const P=Document.prototype, gid=P.getElementById, qs=P.querySelector, qsa=P.querySelectorAll, efp=P.elementFromPoint;
+  document.getElementById=function(id){ const e=gid.call(document,id); if(e) return e; for(const d of xwDocs()){ const r=d.getElementById(id); if(r) return r; } return null; };
+  document.querySelector=function(s){ const e=qs.call(document,s); if(e) return e; for(const d of xwDocs()){ const r=d.querySelector(s); if(r) return r; } return null; };
+  document.querySelectorAll=function(s){ const ds=xwDocs(), a=qsa.call(document,s); if(!ds.length) return a; const r=[...a]; ds.forEach(d=>r.push(...d.querySelectorAll(s))); return r; };
+  document.elementFromPoint=function(x,y){ const d=evDoc(); return d===document?efp.call(document,x,y):d.elementFromPoint(x,y); };
+  let ae=null; for(let p=P;p&&!ae;p=Object.getPrototypeOf(p)) ae=Object.getOwnPropertyDescriptor(p,'activeElement');
+  if(ae&&ae.get) Object.defineProperty(document,'activeElement',{configurable:true,get(){ if(!document.hasFocus()) for(const d of xwDocs()) if(d.hasFocus()) return d.activeElement; return ae.get.call(document); }});
+  const MIR=new Set(['pointerdown','pointermove','pointerup','pointercancel','keydown','keyup','click','dblclick','input','change','contextmenu','wheel']), REG=[];
+  const cap=o=>!!(o===true||(o&&o.capture)), ET=EventTarget.prototype;
+  [[window,'w'],[document,'d']].forEach(([obj,tag])=>{
+    obj.addEventListener=function(t,fn,o){ ET.addEventListener.call(obj,t,fn,o); if(!MIR.has(t)) return; REG.push({tag,t,fn,o}); XW.forEach(w=>{ try{ (tag==='w'?w:w.document).addEventListener(t,fn,o); }catch(_){} }); };
+    obj.removeEventListener=function(t,fn,o){ ET.removeEventListener.call(obj,t,fn,o); if(!MIR.has(t)) return; const i=REG.findIndex(r=>r.tag===tag&&r.t===t&&r.fn===fn&&cap(r.o)===cap(o)); if(i>=0) REG.splice(i,1); XW.forEach(w=>{ try{ (tag==='w'?w:w.document).removeEventListener(t,fn,o); }catch(_){} }); }; });
+  // 앱 창을 조작하면 '지금 창'은 앱 창. 앱 창 기준 화면 좌표 보정값도 기억 (바깥 창에서 끌어 올 때 위치 계산)
+  ['pointerdown','keydown','contextmenu'].forEach(t=>ET.addEventListener.call(window,t,()=>{ xwDoc=null; },true));
+  ET.addEventListener.call(window,'pointermove',e=>{ xwDoc=null; xwOff={x:e.screenX-e.clientX,y:e.screenY-e.clientY}; },true);
+  window.xwAttach=w=>{ XW.add(w); REG.forEach(r=>(r.tag==='w'?w:w.document).addEventListener(r.t,r.fn,r.o));
+    ['pointerdown','keydown','contextmenu','pointermove'].forEach(t=>w.addEventListener(t,()=>{ xwDoc=w.document; },true)); };
+}
+var xwOff=null;
+const toHost=(el,D=evDoc())=>{ if(el&&el.parentNode!==D.body) D.body.append(el); return el; }; // 메뉴·표시를 지금 조작 중인 창에 띄우기
+const xwToMain=ev=>{ if(!ev.view||ev.view===window) return {x:ev.clientX,y:ev.clientY};
+  const o=xwOff||{x:screenX+(outerWidth-innerWidth)/2,y:screenY+(outerHeight-innerHeight)}; return {x:ev.screenX-o.x,y:ev.screenY-o.y}; };
 const $ = id => document.getElementById(id);
 const TCORNER=document.getElementById('tcorner'), PLAYHEAD=document.getElementById('playhead');
 const TAU = Math.PI*2;
@@ -2202,7 +2230,7 @@ function startTlMarq(e){
   const sx=e.clientX, sy=e.clientY, add=e.shiftKey||e.ctrlKey||e.metaKey; let box=null, base=null;
   const mv=ev=>{
     if(!box){ if(Math.hypot(ev.clientX-sx,ev.clientY-sy)<5) return; if(xf) xfCommit(); if(add) celSelSeed(); base=add?new Set(celSel):new Set();
-      box=document.createElement('div'); box.id='tlMarq'; document.body.append(box); celDragMoved=true; }
+      box=document.createElement('div'); box.id='tlMarq'; evDoc().body.append(box); celDragMoved=true; }
     const x0=Math.min(sx,ev.clientX), y0=Math.min(sy,ev.clientY), x1=Math.max(sx,ev.clientX), y1=Math.max(sy,ev.clientY);
     Object.assign(box.style,{left:x0+'px',top:y0+'px',width:(x1-x0)+'px',height:(y1-y0)+'px'});
     const s=new Set(base);
@@ -2263,7 +2291,7 @@ function startCelDrag(e,cell,li,f){
   const mv=ev=>{
     if(!active){ if(Math.hypot(ev.clientX-sx,ev.clientY-sy)<5) return; active=true; celDragMoved=true; cell.classList.add('dragsrc'); document.body.style.cursor=ev.altKey?'copy':'grabbing'; }
     const el=document.elementFromPoint(ev.clientX,ev.clientY); let c=el&&el.closest&&el.closest('.cell'); const cx=!c&&el&&el.closest&&el.closest('.cellx');
-    let mk=$('dropMark'); if(!mk){ mk=document.createElement('div'); mk.id='dropMark'; document.body.append(mk); } mk.hidden=true; extF=-1;
+    let mk=$('dropMark'); if(!mk){ mk=document.createElement('div'); mk.id='dropMark'; } toHost(mk); mk.hidden=true; extF=-1;
     if(cx){ const x0=headCells[0].getBoundingClientRect().left, ff=Math.floor((ev.clientX-x0)/CW), r=cx.getBoundingClientRect(); if(ff>=S.N){ extF=ff; mk.hidden=false; mk.style.left=(x0+ff*CW)+'px'; mk.style.top=r.top+'px'; mk.style.width=CW+'px'; mk.style.height=r.height+'px'; c=cx; } }
     if(target&&target!==c) target.classList.remove('drop');
     target=c&&c!==cell?c:null; if(target&&!cx) target.classList.add('drop');
@@ -2345,7 +2373,7 @@ function startDurDrag(e,li,k,cell){
   e.stopPropagation(); e.preventDefault(); celDragMoved=true;
   const l=S.layers[li], cur=spanEnd(l,k)-k, sx=e.clientX;
   const keyCell=document.querySelector(`.cell[data-li="${li}"][data-f="${k}"]`), kr=keyCell.getBoundingClientRect();
-  let g=$('durGhost'); if(!g){ g=document.createElement('div'); g.id='durGhost'; document.body.append(g); }
+  let g=$('durGhost'); if(!g){ g=document.createElement('div'); g.id='durGhost'; } toHost(g);
   let d=cur;
   const paint=alt=>{ g.style.left=kr.left+'px'; g.style.top=kr.top+'px'; g.style.height=kr.height+'px'; g.style.width=(d*CW)+'px'; g.textContent=d+'프레임'+(alt?' · 뒤 셀 밀기':''); };
   g.hidden=false; paint(e.altKey); document.body.style.cursor='ew-resize';
@@ -2544,7 +2572,7 @@ function ldApply(src,t){
     over.forEach(E=>E.at=l.id); if(emptied&&at===src&&folderOver) getF(of).at=l.id; });
 }
 function ldMark(t,box){
-  let m=$('layerDropMark'); if(!m){ m=document.createElement('div'); m.id='layerDropMark'; document.body.append(m); }
+  let m=$('layerDropMark'); if(!m){ m=document.createElement('div'); m.id='layerDropMark'; } toHost(m);
   document.querySelectorAll('.ldinto').forEach(x=>x.classList.remove('ldinto'));
   if(!t){ m.hidden=true; return; }
   if(t.mode==='into'){ m.hidden=true; t.row.classList.add('ldinto'); return; }
@@ -2557,7 +2585,7 @@ function layerDragStart(e,row,src,box,sel){
   const x0=e.clientX, y0=e.clientY, touch=e.pointerType==='touch';
   let on=false, t=null, timer=0, ghost=null;
   const begin=()=>{ on=true; layerDragging=true; document.body.classList.add('lddrag'); row.classList.add('ldsrc');
-    ghost=document.createElement('div'); ghost.id='layerDragGhost'; ghost.textContent=(typeof src==='string'?getF(+src.slice(1)):S.layers[src]).name; document.body.append(ghost); };
+    ghost=document.createElement('div'); ghost.id='layerDragGhost'; ghost.textContent=(typeof src==='string'?getF(+src.slice(1)):S.layers[src]).name; evDoc().body.append(ghost); };
   if(touch) timer=setTimeout(()=>{ timer=0; begin(); try{ navigator.vibrate&&navigator.vibrate(10); }catch(_){} },350);
   const tm=ev=>{ if(on) ev.preventDefault(); };
   const mv=ev=>{
@@ -2796,8 +2824,8 @@ function openCtx(li,x,y){
   add('레이어 삭제',()=>delLayer(),S.layers.length<=1);
   sep();
   add('새 레이어',()=>addLayer());
-  m.hidden=false; const r=m.getBoundingClientRect();
-  m.style.left=Math.min(x,innerWidth-r.width-6)+'px'; m.style.top=Math.min(y,innerHeight-r.height-6)+'px';
+  toHost(m); m.hidden=false; const r=m.getBoundingClientRect(), W=m.ownerDocument.defaultView||window;
+  m.style.left=Math.max(4,Math.min(x,W.innerWidth-r.width-6))+'px'; m.style.top=Math.max(4,Math.min(y,W.innerHeight-r.height-6))+'px';
   m.querySelector('button:not(:disabled)').focus();
 }
 document.addEventListener('pointerdown',e=>{ if(!$('ctxMenu').hidden&&!e.target.closest('#ctxMenu')) closeCtx(); },true);
@@ -2816,8 +2844,8 @@ function openFolderCtx(id,x,y){
   add('폴더 삭제 (안의 레이어 포함)',()=>delFolder(id),S.layers.every(l=>l.folder===id));
   sep();
   add('폴더 안에 새 레이어',()=>addLayer());
-  m.hidden=false; const r=m.getBoundingClientRect();
-  m.style.left=Math.min(x,innerWidth-r.width-6)+'px'; m.style.top=Math.min(y,innerHeight-r.height-6)+'px';
+  toHost(m); m.hidden=false; const r=m.getBoundingClientRect(), W=m.ownerDocument.defaultView||window;
+  m.style.left=Math.max(4,Math.min(x,W.innerWidth-r.width-6))+'px'; m.style.top=Math.max(4,Math.min(y,W.innerHeight-r.height-6))+'px';
   m.querySelector('button:not(:disabled)').focus();
 }
 function renameFolder(id){
@@ -3347,7 +3375,7 @@ document.querySelectorAll('.tool[data-tool]').forEach(b=>b.onclick=()=>setTool(b
 S.lassoKind='select';
 function setLassoKind(k){ S.lassoKind=k; $('lassoBtn').classList.toggle('fill-kind',k==='fill'); $('lassoBtn').title=(k==='fill'?'채색 라쏘':'라쏘')+' (L) · 길게 누르면 종류 선택';
   document.querySelectorAll('#lassoMenu button').forEach(b=>b.setAttribute('aria-checked',b.dataset.kind===k)); setTool('lasso'); }
-function openLassoMenu(){ const r=$('lassoBtn').getBoundingClientRect(), m=$('lassoMenu'); m.hidden=false;
+function openLassoMenu(){ const r=$('lassoBtn').getBoundingClientRect(), m=toHost($('lassoMenu'),$('lassoBtn').ownerDocument); m.hidden=false;
   const mw=m.offsetWidth, mh=m.offsetHeight; let left=r.right+6, top=r.top; if(left+mw>innerWidth-8){ left=Math.max(8,r.left); top=r.bottom+6; } if(top+mh>innerHeight-8) top=innerHeight-8-mh; m.style.left=left+'px'; m.style.top=top+'px'; m.querySelector('[aria-checked="true"]').focus(); }
 { const b=$('lassoBtn'); let t=0, long=false;
   b.addEventListener('pointerdown',e=>{ if(e.button!==0) return; long=false; clearTimeout(t); t=setTimeout(()=>{ long=true; openLassoMenu(); },450); });
@@ -4519,10 +4547,10 @@ function insertK(k,tg,zone,idx){
 function moveK(k,tg,zone,idx){
   const src=findG(k);
   if(src&&tg===src&&zone==='tab'){ const i0=src.tabs.indexOf(k); src.tabs.splice(i0,1); let i=idx==null?src.tabs.length:idx; if(i>i0) i--; src.tabs.splice(Math.max(0,Math.min(i,src.tabs.length)),0,k); src.a=k; return; }
-  delete layout.float[k]; removeK(k);
+  delete layout.float[k]; delete layout.ext[k]; removeK(k);
   if(tg&&tg!=='root'&&!groups().includes(tg)) tg='root';
   insertK(k,tg,zone,idx); layout.dock=norm(layout.dock); }
-const isOpen=k=>!!findG(k)||!!layout.float[k];
+const isOpen=k=>!!findG(k)||!!layout.float[k]||!!layout.ext[k];
 function showPane(k){
   if(isOpen(k)) return;
   const sideG=()=>groups().find(g=>g.tabs.some(o=>PK.includes(o)));
@@ -4531,12 +4559,14 @@ function showPane(k){
   else if(k==='stage'){ const t=findG('tools'); if(t) insertK(k,t,'right'); else insertK(k,sideG()||'root','left'); }
   else insertK(k,'root','bottom');
   layout.dock=norm(layout.dock); }
-function hidePane(k){ delete layout.float[k]; removeK(k); }
+function hidePane(k){ delete layout.float[k]; delete layout.ext[k]; removeK(k); }
 
 /* 불러오기 · 이전 배치 옮겨오기 */
-let layout={pv:0,float:{},dock:null};
+let layout={pv:0,float:{},dock:null,ext:{},xlast:{}};
 { let o={}; try{ o=JSON.parse(localStorage.getItem('emberpix-layout')||'{}')||{}; }catch(_){}
   layout.pv=+o.pv||0;
+  { const ex=o.ext&&typeof o.ext==='object'?o.ext:{}; ALL.forEach(k=>{ const f=ex[k]; if(k!=='stage'&&f&&isFinite(f.x)&&isFinite(f.y)) layout.ext[k]={x:+f.x,y:+f.y,w:+f.w||300,h:+f.h||400}; });
+    if(o.xlast&&typeof o.xlast==='object') layout.xlast=o.xlast; }
   const fl=o.float&&typeof o.float==='object'?o.float:{};
   ALL.forEach(k=>{ const f=fl[k]; if(f&&isFinite(f.x)&&isFinite(f.y)&&!(o.win&&o.win[k]===false)) layout.float[k]={x:+f.x,y:+f.y,w:+f.w||300,h:+f.h||400}; });
   if(o.dock!==undefined&&o.v===2){ const seen=new Set(); layout.dock=norm(clean(o.dock,seen)); ALL.forEach(k=>{ if(seen.has(k)) delete layout.float[k]; }); }
@@ -4552,7 +4582,7 @@ let layout={pv:0,float:{},dock:null};
     }
   }
 }
-function saveLayout(){ try{ localStorage.setItem('emberpix-layout',JSON.stringify({v:2,dock:layout.dock,float:layout.float,pv:layout.pv})); }catch(_){} }
+function saveLayout(){ try{ localStorage.setItem('emberpix-layout',JSON.stringify({v:2,dock:layout.dock,float:layout.float,pv:layout.pv,ext:layout.ext,xlast:layout.xlast})); }catch(_){} }
 function commit(){ layout.dock=norm(layout.dock); applyLayout(); saveLayout(); }
 
 /* 그리기 */
@@ -4567,11 +4597,12 @@ function applyLayout(){
   if(!S.zoom) applyZoom();
 }
 function renderDock(){
+  xwReconcile();
   const nar=narrow(), flo=ALL.filter(k=>layout.float[k]&&!findG(k));
-  const sig=treeSig(layout.dock)+'#'+nar+'#'+flo.join(',');
+  const sig=treeSig(layout.dock)+'#'+nar+'#'+flo.join(',')+'#'+Object.keys(XWIN).join(',');
   if(sig!==dkSig){ dkSig=sig;
     const sc={}; dockEl.querySelectorAll('.dk-body').forEach(b=>{ if(b.dataset.a) sc[b.dataset.a]=b.scrollTop; });
-    const park=$('dockPark'); ALL.forEach(k=>park.append(PANES[k].el()));
+    const park=$('dockPark'); ALL.forEach(k=>{ if(!XWIN[k]) park.append(PANES[k].el()); });
     dockEl.textContent=''; dockEl.classList.toggle('narrow',nar);
     if(layout.dock) dockEl.append(build(layout.dock,null));
     if(nar) flo.forEach(k=>dockEl.append(build({t:'g',id:'f'+k,tabs:[k],a:k,fl:true},null)));
@@ -4676,26 +4707,28 @@ function dropZone(x,y,k){
   return null; }
 function tabDown(e,k){
   if(e.button!==0||narrow()) return; e.preventDefault(); closeTabMenu();
-  const sx=e.clientX, sy=e.clientY; let on=false, zone=null, gh=null;
+  // 바깥 창(앱 밖) 탭에서 시작했으면 좌표를 앱 창 기준으로 바꿔서 계산
+  const ext=!!XWIN[k], P=ev=>xwToMain(ev), p0=P(e), sx=p0.x, sy=p0.y; let on=false, zone=null, gh=null;
   const fw=FLOATS[k]&&!FLOATS[k].hidden?FLOATS[k]:null;
-  const mv=ev=>{
-    if(!on){ if(Math.hypot(ev.clientX-sx,ev.clientY-sy)<6) return; on=true;
+  const outside=p=>p.x<0||p.y<0||p.x>innerWidth||p.y>innerHeight;
+  const mv=ev=>{ const p=P(ev);
+    if(!on){ if(Math.hypot(p.x-sx,p.y-sy)<6) return; on=true;
       gh=document.createElement('div'); gh.id='dockGhost'; document.body.append(gh); document.body.classList.add('nosel','dk-dragging'); if(fw) fw.classList.add('fw-ghost'); }
-    zone=dropZone(ev.clientX,ev.clientY,k); showDockHint(zone&&zone.r);
-    gh.textContent=PANES[k].title+(zone&&zone.float?' · 떠 있는 창으로':zone?{tab:' · 탭으로 합치기',left:' · 왼쪽에 붙이기',right:' · 오른쪽에 붙이기',top:' · 위에 붙이기',bottom:' · 아래에 붙이기'}[zone.z]:'');
-    gh.style.left=ev.clientX+14+'px'; gh.style.top=ev.clientY+12+'px'; };
-  const end=ok=>{ window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); window.removeEventListener('pointercancel',cancel); window.removeEventListener('keydown',esc,true);
+    zone=outside(p)?(k==='stage'||!xwOK()?null:{ext:true}):dropZone(p.x,p.y,k); showDockHint(zone&&zone.r);
+    gh.textContent=PANES[k].title+(zone&&zone.ext?(ext?' · 창 옮기기':' · 앱 밖 새 창으로'):zone&&zone.float?' · 떠 있는 창으로':zone?{tab:' · 탭으로 합치기',left:' · 왼쪽에 붙이기',right:' · 오른쪽에 붙이기',top:' · 위에 붙이기',bottom:' · 아래에 붙이기'}[zone.z]:'');
+    gh.style.left=p.x+14+'px'; gh.style.top=p.y+12+'px'; };
+  const end=(ok,ev)=>{ window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); window.removeEventListener('pointercancel',cancel); window.removeEventListener('keydown',esc,true);
     if(!on) return; gh.remove(); showDockHint(null); document.body.classList.remove('nosel','dk-dragging'); if(fw) fw.classList.remove('fw-ghost');
     if(!ok||!zone) return;
-    if(zone.float) floatAt(k,lastX,lastY); else moveK(k,zone.g,zone.z,zone.i);
+    if(zone.ext){ if(ext){ try{ XWIN[k].moveTo(ev.screenX-60,ev.screenY-14); }catch(_){} return; } popOut(k,ev.screenX-60,ev.screenY-14); }
+    else if(zone.float){ const p=P(ev); floatAt(k,p.x,p.y); } else moveK(k,zone.g,zone.z,zone.i);
     commit(); };
-  let lastX=sx, lastY=sy;
-  const up=ev=>{ lastX=ev.clientX; lastY=ev.clientY; end(true); }, cancel=()=>end(false);
+  const up=ev=>end(true,ev), cancel=()=>end(false);
   const esc=ev=>{ if(ev.key==='Escape'&&on){ ev.preventDefault(); ev.stopPropagation(); end(false); } };
   window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up); window.addEventListener('pointercancel',cancel); window.addEventListener('keydown',esc,true);
 }
 function floatAt(k,x,y){
-  const f=layout.float[k];
+  delete layout.ext[k]; const f=layout.float[k];
   if(f&&!findG(k)){ f.x=x-60; f.y=y-12; return; }
   const r=PANES[k].el().getBoundingClientRect();
   const w=k==='timeline'?Math.min(980,innerWidth-40):k==='tools'?64:k==='stage'?Math.min(760,innerWidth-40):Math.max(280,Math.min(420,r.width||300));
@@ -4704,12 +4737,15 @@ function floatAt(k,x,y){
 let tabMenuEl=null;
 function closeTabMenu(){ if(tabMenuEl){ tabMenuEl.remove(); tabMenuEl=null; } }
 function tabMenu(k,x,y){
-  closeTabMenu(); const m=document.createElement('div'); m.className='dk-ctx'; m.setAttribute('role','menu');
+  closeTabMenu(); const D=evDoc(), W=D.defaultView||window, m=D.createElement('div'); m.className='dk-ctx'; m.setAttribute('role','menu');
   const items=[];
-  if(!narrow()) items.push(layout.float[k]?['다시 붙이기',()=>{ delete layout.float[k]; showPane(k); }]:['떠 있는 창으로 분리',()=>floatAt(k,x+40,y+20)]);
+  if(!narrow()){
+    if(layout.ext[k]) items.push(['앱 안에 다시 붙이기',()=>{ delete layout.ext[k]; showPane(k); }],['앱 안 떠 있는 창으로',()=>floatAt(k,innerWidth/2,innerHeight/3)]);
+    else { items.push(layout.float[k]?['다시 붙이기',()=>{ delete layout.float[k]; showPane(k); }]:['떠 있는 창으로 분리',()=>floatAt(k,x+40,y+20)]);
+      if(k!=='stage'&&xwOK()) items.push(['앱 밖 새 창으로 꺼내기',()=>popOut(k)]); } }
   items.push([PANES[k].title+' 닫기',()=>hidePane(k)]);
-  items.forEach(([t,fn])=>{ const b=document.createElement('button'); b.setAttribute('role','menuitem'); b.textContent=t; b.onclick=()=>{ closeTabMenu(); fn(); commit(); }; m.append(b); });
-  document.body.append(m); m.style.left=Math.min(x,innerWidth-m.offsetWidth-8)+'px'; m.style.top=Math.min(y,innerHeight-m.offsetHeight-8)+'px'; tabMenuEl=m; m.querySelector('button').focus();
+  items.forEach(([t,fn])=>{ const b=D.createElement('button'); b.setAttribute('role','menuitem'); b.textContent=t; b.onclick=()=>{ closeTabMenu(); fn(); commit(); }; m.append(b); });
+  D.body.append(m); m.style.left=Math.max(4,Math.min(x,W.innerWidth-m.offsetWidth-8))+'px'; m.style.top=Math.max(4,Math.min(y,W.innerHeight-m.offsetHeight-8))+'px'; tabMenuEl=m; m.querySelector('button').focus();
   m.addEventListener('keydown',e=>{ if(e.key==='Escape'){ e.stopPropagation(); closeTabMenu(); } });
 }
 document.addEventListener('pointerdown',e=>{ if(tabMenuEl&&!tabMenuEl.contains(e.target)) closeTabMenu(); },true);
@@ -4718,13 +4754,14 @@ const FLOATS={}; let zTop=30;
 function floatWin(k){
   if(FLOATS[k]) return FLOATS[k];
   const w=document.createElement('section'); w.className='float-win'; w.setAttribute('aria-label',PANES[k].title+' 패널');
-  w.innerHTML='<div class="fw-hd"><button class="side-tab on fw-tab" title="탭을 끌어서 원하는 곳에 붙이기"></button><span title="끌어서 창 이동"></span><button class="ibtn fw-dock" title="원래 자리에 다시 붙이기">도킹</button><button class="ibtn fw-close" aria-label="패널 닫기" title="닫기">✕</button></div><div class="fw-body"></div>';
+  w.innerHTML='<div class="fw-hd"><button class="side-tab on fw-tab" title="탭을 끌어서 원하는 곳에 붙이기"></button><span title="끌어서 창 이동"></span><button class="ibtn fw-out" title="앱 밖 새 창으로 꺼내기 (다른 모니터로 옮길 수 있어요)" aria-label="앱 밖 새 창으로 꺼내기">⧉</button><button class="ibtn fw-dock" title="원래 자리에 다시 붙이기">도킹</button><button class="ibtn fw-close" aria-label="패널 닫기" title="닫기">✕</button></div><div class="fw-body"></div>';
   w.querySelector('.fw-tab').textContent=PANES[k].title; document.body.append(w);
   w.addEventListener('pointerdown',()=>{ w.style.zIndex=++zTop; });
   w.querySelector('.fw-tab').addEventListener('pointerdown',e=>tabDown(e,k));
   w.querySelector('.fw-tab').addEventListener('contextmenu',e=>{ e.preventDefault(); tabMenu(k,e.clientX,e.clientY); });
   w.querySelector('.fw-dock').onclick=()=>{ delete layout.float[k]; showPane(k); commit(); };
   w.querySelector('.fw-close').onclick=()=>{ hidePane(k); commit(); };
+  const ob=w.querySelector('.fw-out'); ob.hidden=k==='stage'||!xwOK(); ob.onclick=()=>{ const r=w.getBoundingClientRect(), p=xwScreen(r.left,r.top); popOut(k,p.x,p.y); commit(); };
   w.querySelector('.fw-hd').addEventListener('pointerdown',e=>{ if(e.button!==0||e.target.closest('button')) return; e.preventDefault(); moveFloat(k,e.clientX,e.clientY); });
   let rt=0; new ResizeObserver(()=>{ const f=layout.float[k]; if(!f||w.hidden) return; f.w=w.offsetWidth; f.h=w.offsetHeight; clearTimeout(rt); rt=setTimeout(saveLayout,300); }).observe(w);
   FLOATS[k]=w; return w;
@@ -4733,9 +4770,81 @@ function placeFloat(k){ const f=layout.float[k], w=FLOATS[k]; if(!f||!w) return;
 function moveFloat(k,sx,sy){
   const f=layout.float[k], ox=sx-f.x, oy=sy-f.y; document.body.style.cursor='move'; document.body.classList.add('nosel');
   const mv=ev=>{ f.x=ev.clientX-ox; f.y=ev.clientY-oy; placeFloat(k); };
-  const up=()=>{ window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); window.removeEventListener('pointercancel',up); document.body.style.cursor=''; document.body.classList.remove('nosel'); saveLayout(); };
+  const up=ev=>{ window.removeEventListener('pointermove',mv); window.removeEventListener('pointerup',up); window.removeEventListener('pointercancel',up); document.body.style.cursor=''; document.body.classList.remove('nosel');
+    // 앱 창 바깥에서 놓으면 그 자리에 별도 창으로 (포토샵처럼 다른 모니터로)
+    if(ev&&ev.type==='pointerup'&&(ev.clientX<0||ev.clientY<0||ev.clientX>innerWidth||ev.clientY>innerHeight)&&k!=='stage'&&xwOK()&&popOut(k,ev.screenX-ox,ev.screenY-oy)){ commit(); return; }
+    saveLayout(); };
   window.addEventListener('pointermove',mv); window.addEventListener('pointerup',up); window.addEventListener('pointercancel',up);
 }
+/* 앱 밖 별도 창 (포토샵처럼 패널을 앱 창 바깥·다른 모니터에 두기)
+   패널 요소를 새 창으로 그대로 옮기므로 기능·상태는 앱 안과 같음. 창을 닫으면 앱 안에 다시 붙음 */
+const XWIN={}, XEL={}; let xwQuit=false, xwFail=false;
+const xwOK=()=>!narrow()&&!xwFail&&typeof window.open==='function';
+const xwScreen=(cx,cy)=>{ const o=xwOff||{x:screenX+(outerWidth-innerWidth)/2,y:screenY+(outerHeight-innerHeight)}; return {x:Math.round(cx+o.x),y:Math.round(cy+o.y)}; };
+const XW_CSS=`html,body{height:100%;margin:0;overflow:hidden;background:var(--panel)}
+.float-win.xw-win{position:fixed;left:0;top:0;right:0;bottom:0;width:auto;height:auto;border:0;border-radius:0;box-shadow:none;resize:none;min-width:0;min-height:0;z-index:1}
+.xw-win .fw-hd{cursor:default;overflow:hidden}
+.xw-win .fw-tab{white-space:nowrap}`;
+function xwSync(d){ const h=document.documentElement, b=document.body, H=d.documentElement;
+  [...H.attributes].forEach(a=>{ if(!h.hasAttribute(a.name)) H.removeAttribute(a.name); }); [...h.attributes].forEach(a=>H.setAttribute(a.name,a.value));
+  d.body.className=b.className; const st=b.getAttribute('style'); if(st) d.body.setAttribute('style',st); else d.body.removeAttribute('style'); }
+{ const mo=new MutationObserver(()=>xwDocs().forEach(xwSync)); mo.observe(document.documentElement,{attributes:true}); mo.observe(document.body,{attributes:true}); }
+function xwGeo(k){ const w=XWIN[k], g=layout.ext[k]; if(!w||!g) return; try{ if(w.closed) return; Object.assign(g,{x:w.screenX,y:w.screenY,w:w.innerWidth,h:w.innerHeight}); layout.xlast[k]={...g}; }catch(_){} }
+function xwOpen(k){
+  const g=layout.ext[k]; if(!g) return null; if(XWIN[k]&&!XWIN[k].closed) return XWIN[k];
+  let w=null; try{ w=window.open('','efp_'+k,`popup=yes,width=${Math.round(g.w)},height=${Math.round(g.h)},left=${Math.round(g.x)},top=${Math.round(g.y)}`); }catch(_){ w=null; }
+  if(!w) return null;
+  let d; try{ d=w.document; d.open(); d.write('<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>'); d.close(); }catch(_){ try{ w.close(); }catch(e){} return null; }
+  d.title=PANES[k].title+' · '+document.title;
+  const st=d.createElement('style'); st.textContent=[...document.querySelectorAll('style')].filter(s=>s.ownerDocument===document).map(s=>s.textContent).join('\n')+'\n'+XW_CSS; d.head.append(st);
+  xwSync(d);
+  d.body.innerHTML='<section class="float-win xw-win"><div class="fw-hd"><button class="side-tab on fw-tab" title="끌어서 앱 안에 붙이기 · 오른쪽 클릭: 메뉴"></button><span></span><button class="ibtn fw-dock" title="앱 안 원래 자리에 다시 붙이기">도킹</button></div><div class="fw-body"></div></section>';
+  const sec=d.querySelector('.xw-win'), body=d.querySelector('.fw-body'), tab=d.querySelector('.fw-tab');
+  sec.setAttribute('aria-label',PANES[k].title+' 패널'); tab.textContent=PANES[k].title;
+  body.classList.toggle('fw-full',FULL.includes(k)); sec.classList.toggle('fw-tl',k==='timeline');
+  const el=PANES[k].el(); el.hidden=false; body.append(el); XEL[k]=el; XWIN[k]=w; xwAttach(w);
+  tab.addEventListener('pointerdown',e=>tabDown(e,k));
+  tab.addEventListener('contextmenu',e=>{ e.preventDefault(); tabMenu(k,e.clientX,e.clientY); });
+  d.querySelector('.fw-dock').onclick=()=>{ delete layout.ext[k]; showPane(k); commit(); };
+  let rt=0; const save=()=>{ clearTimeout(rt); rt=setTimeout(()=>{ xwGeo(k); saveLayout(); },400); };
+  w.addEventListener('resize',save);
+  w.addEventListener('pagehide',()=>xwGone(k,w)); w.addEventListener('beforeunload',()=>xwGone(k,w));
+  try{ w.focus(); }catch(_){}
+  requestAnimationFrame(()=>{ try{ updateLayerThumbs(); }catch(_){} requestRender(); });
+  return w; }
+// 사용자가 바깥 창을 닫음 → 패널을 앱 안 원래 자리로
+// 바깥 창에 잠깐 띄웠던 메뉴·표시(오른쪽 클릭 메뉴 등)는 창이 닫히기 전에 앱 창으로 되돌림
+function xwRescue(w){ try{ [...w.document.body.children].forEach(e=>{ if(!e.classList.contains('xw-win')&&e.id){ e.hidden=true; document.body.append(e); } }); }catch(_){} }
+function xwGone(k,w){
+  if(XWIN[k]!==w) return; xwGeo(k); xwRescue(w); delete XWIN[k]; XW.delete(w); const el=XEL[k]; delete XEL[k];
+  if(el) $('dockPark').append(el);
+  if(xwQuit) return;
+  delete layout.ext[k]; showPane(k); commit(); requestRender(); }
+// 앱이 창을 닫음 (도킹·떠 있는 창으로·패널 닫기)
+function xwClose(k){ const w=XWIN[k]; if(!w) return; xwGeo(k); xwRescue(w); delete XWIN[k]; XW.delete(w); const el=XEL[k]; delete XEL[k];
+  if(el) $('dockPark').append(el); try{ w.close(); }catch(_){} }
+function xwReconcile(){
+  for(const k in XWIN){ let dead=false; try{ dead=XWIN[k].closed; }catch(_){ dead=true; } if(dead) xwGone(k,XWIN[k]); }
+  for(const k in XWIN) if(!layout.ext[k]||findG(k)||layout.float[k]||narrow()){ xwClose(k); delete layout.ext[k]; }
+  for(const k in layout.ext) if(findG(k)||layout.float[k]) delete layout.ext[k]; }
+// 패널을 앱 밖 새 창으로. x,y = 화면 좌표(없으면 지난번 자리 또는 패널 근처)
+function popOut(k,x,y){
+  if(k==='stage'||!xwOK()) return false;
+  const el=PANES[k].el(), r=el.getBoundingClientRect(), f=layout.float[k]&&!findG(k)?layout.float[k]:null, last=layout.xlast[k];
+  let w=f?f.w:Math.round(r.width)||(k==='timeline'?900:300), h=(f?f.h-30:Math.round(r.height))||(k==='timeline'?280:480);
+  w=Math.max(k==='tools'?110:240,w); h=Math.max(160,h)+30;
+  if(x==null){ if(last){ ({x,y}=last); w=last.w; h=last.h; } else { const s=xwScreen(r.left||100,r.top||100); x=s.x+30; y=s.y+20; } }
+  layout.ext[k]={x:Math.round(x),y:Math.round(y),w:Math.round(w),h:Math.round(h)};
+  if(!xwOpen(k)){ delete layout.ext[k]; xwFail=true; toast(window.emberDesktop?'앱 밖 창을 열지 못했어요. 새 버전 앱을 설치하면 쓸 수 있어요':'브라우저가 새 창을 막았어요. 주소창의 팝업 허용을 눌러 주세요'); setTimeout(()=>{ xwFail=false; },1500); return false; }
+  delete layout.float[k]; removeK(k); layout.dock=norm(layout.dock); return true; }
+// 지난번에 앱 밖에 두었던 패널 다시 열기 (막히면 앱 안 떠 있는 창으로)
+function xwRestore(){
+  const ks=Object.keys(layout.ext).filter(k=>!XWIN[k]); if(!ks.length) return; let miss=0;
+  ks.forEach(k=>{ if(narrow()||!xwOpen(k)){ const g=layout.ext[k]; delete layout.ext[k]; if(!narrow()){ layout.float[k]={x:innerWidth/2-g.w/2,y:innerHeight/4,w:g.w,h:g.h}; miss++; } else showPane(k); } });
+  commit(); requestRender();
+  if(miss) toast('앱 밖에 두었던 패널을 앱 안 떠 있는 창으로 옮겼어요');
+}
+window.addEventListener('pagehide',()=>{ xwQuit=true; for(const k in XWIN) xwGeo(k); saveLayout(); for(const k in XWIN) try{ XWIN[k].close(); }catch(_){} });
 $('tlGrip').addEventListener('pointerdown',e=>tabDown(e,'timeline'));
 /* 창 메뉴 */
 document.querySelectorAll('[data-win]').forEach(b=>b.addEventListener('click',()=>{
@@ -4782,6 +4891,7 @@ function splitter(el,axis,get,set,def,step){
 splitter($('splitP'),'y',()=>layout.pv||$('previewWrap').getBoundingClientRect().height,v=>layout.pv=Math.max(80,Math.min(900,v)),()=>layout.pv=0,20);
 window.addEventListener('resize',applyLayout);
 applyLayout();
+setTimeout(xwRestore,300);
 
 
 /* ================= 슬라이더 채움 · 숫자 직접 입력 ================= */
