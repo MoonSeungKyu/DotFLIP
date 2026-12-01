@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.6.0">
+<meta name="app-version" content="1.6.1">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -1634,13 +1634,21 @@ function drawPreview(f){ fillBg(pctx,S.previewBg); composite(pctx,f,false); }
 function cloneLayers(ls){ return ls.map(l=>({...l,cels:l.cels.slice(),effects:JSON.parse(JSON.stringify(l.effects))})); }
 function snap(){ return {t:'st',layers:cloneLayers(S.layers),folders:JSON.parse(JSON.stringify(S.folders)),selF:S.selF,N:S.N,cur:S.cur,layer:S.layer}; }
 function pushUndo(e,label){ e.label=label||undoLabel(e); undo.push(e); histDirty(); if(undo.length>80) undo.shift(); redo.length=0; dirty(); }
+/* 선택 영역도 작업 내역에: 항목의 e.s = 그 작업 직전의 선택 영역. 선택만 바뀐 작업은 t:'sel' */
+function selSnap(){ return sel.mask?{img:sel.mask.getContext('2d').getImageData(0,0,S.W,S.H),has:sel.has}:null; }
+function selRestore(s){ if(!s||!sel.mask) return; const x=sel.mask.getContext('2d'); x.clearRect(0,0,S.W,S.H); x.putImageData(s.img,0,0); sel.has=s.has; sel.edge=null; requestRender(); }
+function selUndo(label){ if(xf) xfCommit(); const s=selSnap(); if(s) pushUndo({t:'sel',s},label); }
+const selToolLabel=()=>S.tool==='lasso'?'라쏘 선택':S.tool==='marquee'?(S.marqKind==='ellipse'?'원형 선택':'사각 선택'):'선택';
 function doUndo(from,to,quiet){
   if(xf) xfCommit();
   const e=from.pop(); if(!e) return;
-  if(e.t==='px'){ const x=e.c.getContext('2d'); to.push({t:'px',c:e.c,img:x.getImageData(0,0,S.W,S.H)}); x.putImageData(e.img,0,0); e.c._v++; }
+  const cs=e.s?selSnap():null;
+  if(e.t==='sel') to.push({t:'sel'});
+  else if(e.t==='px'){ const x=e.c.getContext('2d'); to.push({t:'px',c:e.c,img:x.getImageData(0,0,S.W,S.H)}); x.putImageData(e.img,0,0); e.c._v++; }
   else if(e.t==='multi'){ to.push({t:'multi',items:e.items.map(it=>({c:it.c,img:it.c.getContext('2d').getImageData(0,0,S.W,S.H)}))}); e.items.forEach(it=>{ it.c.getContext('2d').putImageData(it.img,0,0); it.c._v++; }); }
   else { if(e.t==='sz'){ to.push(szSnap()); S.W=e.W; S.H=e.H; resetBuffers(); S.zoom=0; } else to.push(snap()); S.layers=cloneLayers(e.layers); S.layers.forEach(fxChanged); S.folders=JSON.parse(JSON.stringify(e.folders||[])); S.folders.forEach(fxChanged); S.selF=e.selF??null; S.N=e.N; S.cur=Math.min(e.cur,S.N-1); S.layer=Math.min(e.layer,S.layers.length-1); }
   if(to.length) to[to.length-1].label=e.label;
+  if(e.s){ if(to.length) to[to.length-1].s=cs; selRestore(e.s); }
   if(quiet) return; refreshAll(); if(e.t==='sz') applyZoom(); dirty();
 }
 const szSnap=()=>({...snap(),t:'sz',W:S.W,H:S.H});
@@ -1752,9 +1760,10 @@ function startLasso(e,pt){
 function hardAlpha(c){ const x=c.getContext('2d'), im=x.getImageData(0,0,c.width,c.height), d=im.data; for(let i=3;i<d.length;i+=4) d[i]=d[i]>=128?255:0; x.putImageData(im,0,0); return c; }
 function finishLasso(){
   const pts=lassoPts; lassoPts=null;
-  if(pts.length<3){ if(lassoMode==='new') deselect(); requestRender(); return; }
+  if(pts.length<3){ if(lassoMode==='new'&&sel.has){ selUndo('선택 해제'); deselect(); } requestRender(); return; }
   const t=mk(), tx=t.getContext('2d'); tx.fillStyle=lassoMode==='fill'?S.color:'#fff'; pathPoly(tx,pts); tx.fill(); hardAlpha(t);
-  if(lassoMode==='fill'){ paintOnCel(x=>{ x.globalAlpha=S.brush.opacity; x.drawImage(t,0,0); }); deselect(); return; }
+  if(lassoMode==='fill'){ const s0=sel.has?selSnap():null; if(paintOnCel(x=>{ x.globalAlpha=S.brush.opacity; x.drawImage(t,0,0); })&&s0) undo[undo.length-1].s=s0; deselect(); return; }
+  selUndo(selToolLabel());
   const x=sel.mask.getContext('2d');
   if(lassoMode==='new') x.clearRect(0,0,S.W,S.H);
   x.globalCompositeOperation=lassoMode==='sub'?'destination-out':'source-over'; x.drawImage(t,0,0); x.globalCompositeOperation='source-over';
@@ -3153,12 +3162,12 @@ const CMDS=[
   ['도구','brush.preset','브러시 프리셋 저장…',[],()=>$('bpSave').click()],
   ['편집','edit.undo','실행 취소',['Ctrl+Z'],()=>doUndo(undo,redo)],
   ['편집','edit.redo','다시 실행',['Ctrl+Shift+Z','Ctrl+Y'],()=>doUndo(redo,undo)],
-  ['편집','sel.all','전체 선택 (캔버스 전체)',['Ctrl+A'],()=>{ if(!sel.mask) return; const x=sel.mask.getContext('2d'); x.globalCompositeOperation='source-over'; x.fillStyle='#fff'; x.fillRect(0,0,S.W,S.H); selChanged(); }],
+  ['편집','sel.all','전체 선택 (캔버스 전체)',['Ctrl+A'],()=>{ if(!sel.mask) return; selUndo('전체 선택'); const x=sel.mask.getContext('2d'); x.globalCompositeOperation='source-over'; x.fillStyle='#fff'; x.fillRect(0,0,S.W,S.H); selChanged(); }],
   ['편집','edit.copy','복사 (선택 영역 · 없으면 셀 전체)',['Ctrl+C'],()=>clipCopy(false)],
   ['편집','edit.cut','잘라내기',['Ctrl+X'],()=>clipCopy(true)],
   ['편집','edit.paste','붙여넣기 (선택한 레이어 · 현재 프레임)',['Ctrl+V'],()=>clipPaste()],
-  ['편집','sel.deselect','선택 해제',['Ctrl+D'],()=>deselect()],
-  ['편집','sel.invert','선택 반전',['Ctrl+Shift+I','Shift+F7'],()=>{ if(!sel.mask) return; const x=sel.mask.getContext('2d'); x.save(); x.globalCompositeOperation='xor'; x.fillStyle='#fff'; x.fillRect(0,0,S.W,S.H); x.restore(); selChanged(); }],
+  ['편집','sel.deselect','선택 해제',['Ctrl+D'],()=>{ if(!sel.has) return; selUndo('선택 해제'); deselect(); }],
+  ['편집','sel.invert','선택 반전',['Ctrl+Shift+I','Shift+F7'],()=>{ if(!sel.mask) return; selUndo('선택 반전'); const x=sel.mask.getContext('2d'); x.save(); x.globalCompositeOperation='xor'; x.fillStyle='#fff'; x.fillRect(0,0,S.W,S.H); x.restore(); selChanged(); }],
   ['편집','sel.transform','자유 변형 (선택 영역 · 없으면 셀 전체)',['Ctrl+T','Ctrl+Alt+T'],()=>selTransform()],
   ['편집','sel.fill','선택 영역을 현재 색으로 채우기',['Alt+Delete','Alt+Backspace'],()=>{ if(sel.has) fillSelection(); else toast('먼저 라쏘로 영역을 선택하세요'); }],
   ['편집','sel.erase','선택 영역 지우기 (선택 없으면 셀 지우기)',['Delete','Backspace'],()=>{ if(sel.has) eraseSelection(); else clearCel(); }],
@@ -3383,7 +3392,7 @@ var actLabel='', actT=0;
 function setAct(n){ actLabel=n; actT=performance.now(); }
 document.addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b||b.closest('#histList,.tools,.menu-top,.dk-tab')||b.dataset.win) return; const sp=b.querySelector(':scope>span'); const n=((sp&&sp.textContent)||b.getAttribute('aria-label')||b.title||b.textContent||'').replace(/\s*\(.*$/,'').replace(/…$/,'').trim(); if(n) setAct(n.slice(0,28)); },true);
 function undoLabel(e){ if(performance.now()-actT<800&&actLabel) return actLabel;
-  if(e.t==='px') return TOOL_NAME[S.tool]||'그리기'; if(e.t==='multi') return (TOOL_NAME[S.tool]||'칠하기')+' (여러 프레임)'; if(e.t==='sz') return '크기 변경'; return '편집'; }
+  if(e.t==='px') return TOOL_NAME[S.tool]||'그리기'; if(e.t==='multi') return (TOOL_NAME[S.tool]||'칠하기')+' (여러 프레임)'; if(e.t==='sz') return '크기 변경'; if(e.t==='sel') return '선택'; return '편집'; }
 var histQ=0;
 function histDirty(){ if(histQ) return; histQ=requestAnimationFrame(()=>{ histQ=0; renderHistory(); }); }
 function renderHistory(){
@@ -3479,7 +3488,7 @@ function xfBegin(copy){
   for(let y=0;y<S.H;y++){ const r=y*S.W*4; for(let x=0;x<S.W;x++) if(d[r+x*4+3]){ if(x<x0) x0=x; if(x>x1) x1=x; if(y<y0) y0=y; y1=y; } }
   if(x1<0){ toast('옮길 내용이 없어요'); return false; }
   pushUndo({t:'px',c:cel,img:orig},copy?'복사해서 이동':sel.has?'선택 영역 변형':'셀 변형');
-  let mask=null; if(sel.has){ mask=mk(); mask.getContext('2d').drawImage(sel.mask,0,0); }
+  let mask=null; if(sel.has){ mask=mk(); mask.getContext('2d').drawImage(sel.mask,0,0); undo[undo.length-1].s=selSnap(); }
   xf={cel,orig,base,float:fl,mask,bx:x0,by:y0,bw:x1-x0+1,bh:y1-y0+1,tx:0,ty:0,sx:1,sy:1,rot:0};
   xf.cx=x0+xf.bw/2; xf.cy=y0+xf.bh/2; xf.entry=undo[undo.length-1]; clearSample(); buildOptBar(); requestRender(); return true;
 }
@@ -3495,7 +3504,7 @@ function xfBeginMulti(copy,ls,a){
     return {cel,orig,base,float:fl,li:o.li}; });
   if(x1<0){ toast('선택한 셀에 옮길 내용이 없어요'); return false; }
   pushUndo({t:'multi',items:gs.map(g=>({c:g.cel,img:g.orig}))},`셀 ${gs.length}개 ${copy?'복사해서 이동':'변형'}`);
-  let mask=null; if(sel.has){ mask=mk(); mask.getContext('2d').drawImage(sel.mask,0,0); }
+  let mask=null; if(sel.has){ mask=mk(); mask.getContext('2d').drawImage(sel.mask,0,0); undo[undo.length-1].s=selSnap(); }
   const m=gs[0]; xf={cel:m.cel,orig:m.orig,base:m.base,float:m.float,li:m.li,extra:gs.slice(1),mask,bx:x0,by:y0,bw:x1-x0+1,bh:y1-y0+1,tx:0,ty:0,sx:1,sy:1,rot:0};
   xf.cx=x0+xf.bw/2; xf.cy=y0+xf.bh/2; xf.entry=undo[undo.length-1]; clearSample(); buildOptBar(); requestRender();
   toast(`선택한 셀 ${gs.length}개를 함께 변형해요`); return true;
@@ -3635,7 +3644,7 @@ function startMarquee(e,p0){
   let moved=false;
   const mv=ev=>{ if(!lassoPts) return; const p=pos(ev); if(Math.hypot(p.x-p0.x,p.y-p0.y)>=1.5*screenPx()) moved=true; if(moved){ lassoPts=shape(p,ev); requestRender(); } };
   const up=ev=>{ view.removeEventListener('pointermove',mv); view.removeEventListener('pointerup',up); view.removeEventListener('pointercancel',up);
-    if(ev.type==='pointerup'&&lassoPts&&moved) finishLasso(); else { lassoPts=null; if(ev.type==='pointerup'&&lassoMode==='new') deselect(); requestRender(); } };
+    if(ev.type==='pointerup'&&lassoPts&&moved) finishLasso(); else { lassoPts=null; if(ev.type==='pointerup'&&lassoMode==='new'&&sel.has){ selUndo('선택 해제'); deselect(); } requestRender(); } };
   view.addEventListener('pointermove',mv); view.addEventListener('pointerup',up); view.addEventListener('pointercancel',up);
 }
 setMarqKind(S.marqKind);
@@ -3666,7 +3675,7 @@ function clipPaste(){
   for(let y=0;y<S.H;y++){ const r=y*S.W*4; for(let x=0;x<S.W;x++) if(d[r+x*4+3]){ if(x<x0) x0=x; if(x>x1) x1=x; if(y<y0) y0=y; y1=y; } }
   if(x1<0){ toast('복사한 내용이 비어 있어요'); return; }
   const orig=cel.getContext('2d').getImageData(0,0,S.W,S.H), base=mk(); base.getContext('2d').drawImage(cel,0,0);
-  pushUndo({t:'px',c:cel,img:orig},'붙여넣기');
+  pushUndo({t:'px',c:cel,img:orig,s:selSnap()},'붙여넣기');
   let mask=null; if(clip.m){ mask=mk(); mask.getContext('2d').drawImage(clip.m,0,0); }
   else { mask=mk(); const mx=mask.getContext('2d'); mx.drawImage(fl,0,0); mx.globalCompositeOperation='source-in'; mx.fillStyle='#fff'; mx.fillRect(0,0,S.W,S.H); }
   xf={cel,orig,base,float:fl,mask,bx:x0,by:y0,bw:x1-x0+1,bh:y1-y0+1,tx:0,ty:0,sx:1,sy:1,rot:0}; xf.cx=x0+xf.bw/2; xf.cy=y0+xf.bh/2; xf.entry=undo[undo.length-1];
