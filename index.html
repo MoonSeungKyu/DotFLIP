@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.6.1">
+<meta name="app-version" content="1.7.0">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -602,6 +602,8 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;letter
 .menu-list button:hover kbd,.menu-list button:focus-visible kbd{color:rgba(255,255,255,.8)}
 .tool-menu button[aria-checked="true"]{background:rgba(255,255,255,.1)}
 .menu-sep{background:rgba(255,255,255,.1);margin:5px 8px}
+.upd-row{display:flex;justify-content:space-between;gap:12px;padding:3px 0}.upd-row span{color:var(--dim)}
+#updMsg,#updAskMsg{margin:8px 0 0;line-height:1.5;white-space:pre-line}
 .menu-list button.menu-ver,.menu-list button.menu-ver:hover{background:none;color:var(--dim);cursor:default;font-size:11.5px}
 .toast{border-radius:10px;padding:9px 16px}
 #dockGhost{border-radius:7px}
@@ -1007,6 +1009,7 @@ canvas,.st-card img{image-rendering:pixelated}
         <button class="menu-top" id="menuHelp" aria-haspopup="menu" aria-expanded="false" aria-controls="menuHelpList">도움말</button>
         <div class="menu-list" id="menuHelpList" role="menu" hidden>
           <button role="menuitem" id="btnHelp" data-kcmd="app.help"><span>단축키 및 사용법</span><kbd>F1</kbd></button>
+          <button role="menuitem" data-cmd="app.update"><span>업데이트 확인…</span><kbd></kbd></button>
           <div class="menu-sep" role="separator"></div>
           <button role="menuitem" id="verWeb" class="menu-ver" disabled><span>버전</span></button>
           <button role="menuitem" id="verApp" class="menu-ver" disabled hidden><span>앱 본체</span></button>
@@ -1273,6 +1276,19 @@ canvas,.st-card img{image-rendering:pixelated}
     <div class="help-hd"><h2 id="helpTitle">단축키 및 사용법</h2><button type="button" class="ibtn" id="helpClose" aria-label="닫기">✕</button></div>
     <p class="hint" style="margin:0">아래는 기본 단축키예요. 편집 › 단축키 설정에서 모든 기능의 키를 바꾸거나 새로 지정할 수 있어요.</p>
     <div class="help-body"><section><h3>도구</h3><dl><dt><kbd>B</kbd></dt><dd>브러시</dd><dt><kbd>E</kbd></dt><dd>지우개</dd><dt>Shift+클릭</dt><dd>브러시 · 지우개: 마지막 점에서 직선으로 잇기</dd><dt><kbd>Ctrl</kbd><kbd>'</kbd></dt><dd>픽셀 격자 보이기 / 숨기기</dd><dt><kbd>I</kbd> / Alt+클릭</dt><dd>스포이드</dd><dt><kbd>L</kbd></dt><dd>라쏘 (아이콘을 길게 누르면 일반 / 채색 라쏘 선택)</dd><dt><kbd>[</kbd><kbd>]</kbd></dt><dd>브러시 크기</dd><dt><kbd>H</kbd> / <kbd>Space</kbd>·휠 버튼+드래그</dt><dd>손 도구 (작업 영역 이동)</dd><dt><kbd>R</kbd></dt><dd>회전 도구 (누른 채 드래그하면 잠깐만 회전, Shift: 15° 단위)</dd><dt>마우스 휠</dt><dd>커서 위치 기준 줌 인 / 줌 아웃</dd><dt>맞춤 · ⟲ 표시</dt><dd>줌·위치 / 회전 초기화</dd><dt><kbd>Ctrl</kbd><kbd>Z</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Z</kbd></dt><dd>실행 취소 / 다시 실행</dd></dl></section><section><h3>라쏘 선택</h3><dl><dt>Shift+드래그</dt><dd>영역 추가</dd><dt>Alt+드래그</dt><dd>영역 빼기</dd><dt><kbd>Alt</kbd><kbd>Del</kbd></dt><dd>선택 영역을 현재 색으로 채우기 (선택 유지)</dd><dt><kbd>Del</kbd></dt><dd>선택 영역(없으면 셀 전체) 지우기</dd><dt><kbd>Ctrl</kbd><kbd>A</kbd></dt><dd>전체 선택</dd><dt><kbd>Ctrl</kbd><kbd>D</kbd></dt><dd>선택 해제</dd></dl></section><section><h3>프레임 · 셀</h3><dl><dt><kbd>,</kbd><kbd>.</kbd></dt><dd>이전 / 다음 프레임</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>위 / 아래 레이어</dd><dt><kbd>Enter</kbd></dt><dd>재생 / 정지</dd><dt><kbd>N</kbd></dt><dd>다음 프레임에 새 셀</dd><dt><kbd>Shift</kbd><kbd>D</kbd></dt><dd>셀 복제</dd><dt><kbd>O</kbd></dt><dd>어니언 스킨 켜기 / 끄기</dd><dt>셀 더블클릭</dt><dd>새 셀</dd><dt>셀 드래그</dt><dd>셀 이동 (Alt+드래그: 복사)</dd><dt>셀 오른쪽 끝 드래그</dt><dd>셀 길이 조절 (뒤 셀은 그대로, Alt: 뒤 셀도 밀기)</dd><dt>재생 구간 바 드래그</dt><dd>재생 구간 조절 (더블클릭: 전체)</dd></dl></section><section><h3>레이어 · 효과</h3><dl><dt>레이어 더블클릭</dt><dd>레이어 스타일 창 열기</dd><dt>α 버튼 / <kbd>A</kbd></dt><dd>알파 잠금: 이미 칠한 부분 안에서만 칠하기 · 지우개는 막힘</dd><dt>이름 더블클릭</dt><dd>이름 바꾸기 (레이어 패널 · 타임라인)</dd><dt><kbd>Ctrl</kbd><kbd>G</kbd> / <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>G</kbd></dt><dd>폴더로 묶기 / 폴더 해제</dd><dt>레이어 오른쪽 클릭</dt><dd>레이어 메뉴 (효과, 복제, 삭제 등)</dd><dt>효과 줄 더블클릭</dt><dd>해당 효과 설정 열기</dd><dt>미리 보기 클릭/드래그</dt><dd>방사형 블러 · 그라디언트 중심점 이동</dd></dl></section><section><h3>키프레임 애니메이션</h3><dl><dt>⏱ 스톱워치</dt><dd>속성 애니메이션 켜기 (현재 프레임에 키 생성)</dd><dt>값 변경</dt><dd>애니메이션 중인 속성은 현재 프레임에 키가 생기거나 갱신돼요</dd><dt>◀ ◆ ▶</dt><dd>이전 키 / 키 추가·삭제 / 다음 키</dd><dt>타임라인 ◆ 드래그</dt><dd>키 이동 (오른쪽 클릭: 삭제)</dd><dt>키 보간</dt><dd>선형, 이즈 인·아웃, 이즈 인, 이즈 아웃, 정지</dd></dl></section><section><h3>파일 · 창</h3><dl><dt><kbd>Ctrl</kbd><kbd>S</kbd></dt><dd>프로젝트 저장</dd><dt><kbd>Ctrl</kbd><kbd>O</kbd></dt><dd>열기</dd><dt><kbd>Ctrl</kbd><kbd>I</kbd></dt><dd>PNG 불러오기</dd><dt><kbd>Ctrl</kbd><kbd>E</kbd></dt><dd>스프라이트 시트 내보내기</dd><dt><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>E</kbd></dt><dd>PNG 시퀀스 내보내기</dd><dt><kbd>Alt</kbd><kbd>N</kbd></dt><dd>새로 만들기</dd><dt><kbd>Alt</kbd><kbd>W</kbd></dt><dd>창 메뉴</dd><dt><kbd>F1</kbd></dt><dd>도움말</dd><dt>탭 끌기</dt><dd>다른 창의 탭 줄·가운데에 놓으면 탭으로 합치기, 가장자리에 놓으면 그쪽으로 나누기, 위쪽 메뉴 줄에 놓으면 떠 있는 창</dd><dt>탭 오른쪽 클릭</dt><dd>떠 있는 창으로 분리 / 닫기</dd><dt>창 사이 경계 드래그</dt><dd>크기 조절 (더블클릭: 반반)</dd></dl></section></div>
+  </form>
+</div>
+<div class="modal" id="updModal" hidden>
+  <form id="updForm" class="upd-form">
+    <h2 id="updTitle">업데이트 확인</h2>
+    <div id="updMain">
+      <div class="upd-row"><span>현재 버전</span><b id="updCur"></b></div>
+      <div class="upd-row"><span>최신 버전</span><b id="updNew"></b></div>
+      <p class="hint" id="updMsg"></p>
+    </div>
+    <p class="hint" id="updAskMsg" hidden></p>
+    <div class="actions" id="updActs"><button type="button" class="btn" id="updClose">닫기</button><button type="submit" class="btn primary" id="updGo" hidden>지금 업데이트</button></div>
+    <div class="actions" id="updAskActs" hidden><button type="button" class="btn" id="updCancel">취소</button><span style="flex:1"></span><button type="button" class="btn" id="updNoSave">저장 안 함</button><button type="button" class="btn primary" id="updSave">저장</button></div>
   </form>
 </div>
 <div class="modal" id="keysModal" hidden>
@@ -3055,7 +3071,7 @@ $('onionAll').onchange=e=>{S.onionAll=e.target.checked; requestRender();};
 function setPop(open){ $('onionPop').hidden=!open; $('onionMore').setAttribute('aria-expanded',open); }
 on('onionMore',e=>{ e.stopPropagation(); setPop($('onionPop').hidden); });
 document.addEventListener('pointerdown',e=>{ if(!$('onionPop').hidden&&!e.target.closest('.more-wrap')) setPop(false); });
-document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ $('sizeModal').hidden=true; $('listModal').hidden=true; $('layModal').hidden=true; if(!$('nameModal').hidden){ nameDone(null); return; } if(!$('fxModal').hidden){ closeFxDlg(false); return; } $('helpModal').hidden=true; closeCtx(); setPop(false); $('exModal').hidden=true; $('newModal').hidden=true; $('lassoMenu').hidden=true; if(lassoPts){ lassoPts=null; requestRender(); } } });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ if(!$('updModal').hidden){ closeUpdate(); return; } $('sizeModal').hidden=true; $('listModal').hidden=true; $('layModal').hidden=true; if(!$('nameModal').hidden){ nameDone(null); return; } if(!$('fxModal').hidden){ closeFxDlg(false); return; } $('helpModal').hidden=true; closeCtx(); setPop(false); $('exModal').hidden=true; $('newModal').hidden=true; $('lassoMenu').hidden=true; if(lassoPts){ lassoPts=null; requestRender(); } } });
 $('loopMode').onchange=e=>{ S.loop=e.target.value; $('tLoop').value=S.loop; };
 $('tLoop').onchange=e=>{ S.loop=e.target.value; $('loopMode').value=S.loop; };
 $('tFps').addEventListener('change',e=>{ const v=Math.max(1,Math.min(60,parseInt(e.target.value)||12)); $('fps').value=v; $('fps').dispatchEvent(new Event('input')); });
@@ -3242,6 +3258,7 @@ const CMDS=[
   ['창','win.setDef','현재 배치를 기본 배치로 설정',[],clickId('winSetDef')],
   ['창','win.factory','처음 기본 배치로 초기화',[],clickId('winFactory')],
   ['창','app.help','도움말',['F1'],()=>openHelp()],
+  ['창','app.update','업데이트 확인…',[],()=>openUpdate()],
   ['창','app.keys','단축키 설정…',['Ctrl+Alt+Shift+K'],()=>openKeys()],
 ].map(([cat,id,name,def,run,hold])=>({cat,id,name,def,run,hold:!!hold}));
 const CMD=Object.fromEntries(CMDS.map(c=>[c.id,c]));
@@ -3257,7 +3274,7 @@ function applyKeyLabels(){
 }
 document.querySelectorAll('[data-cmd]').forEach(b=>b.addEventListener('click',()=>{ closeMenus(); CMD[b.dataset.cmd].run({repeat:false}); }));
 function toggleMenu(id){ const i=MENUS.findIndex(m=>m.top.id===id); if(i<0) return; MENUS[i].list.hidden?openMenu(MENUS[i]):closeMenus(); }
-const MODALS=['nameModal','layModal','listModal','sizeModal','newModal','exModal','fxModal','helpModal','keysModal'];
+const MODALS=['updModal','nameModal','layModal','listModal','sizeModal','newModal','exModal','fxModal','helpModal','keysModal'];
 document.addEventListener('keydown',e=>{
   if(keyCap) return;
   if(e.key==='F1') e.preventDefault();
@@ -3343,6 +3360,72 @@ document.addEventListener('pointerdown',e=>{ if(!e.target.closest('.menu')) clos
 (()=>{ const v=(document.querySelector('meta[name=app-version]')||{}).content||'?', D=window.emberDesktop, a=D&&D.appVersion;
   $('verWeb').firstChild.textContent='버전 '+v;
   if(a){ const b=$('verApp'); b.firstChild.textContent='앱 본체 '+a; b.hidden=false; } })();
+/* ---- 업데이트 확인 (도움말 › 업데이트 확인…) ----
+   새 앱 본체: emberDesktop.checkUpdate()가 웹 주소에서 최신 HTML을 받아 두고, 적용하면 앱을 다시 시작하지 않고 화면만 다시 불러옴
+   옛 앱 본체: 웹 주소에서 버전만 확인 → 앱을 껐다 켜면 적용  ·  브라우저(웹 버전): 새로고침으로 적용
+   적용 직전 작업은 자동 백업 목록(IndexedDB)에 넣어 두고, 다시 불러온 뒤 그 작업을 그대로 열어 줌 (실행 취소 기록만 초기화) */
+const UPD_URL='https://zetmasin.github.io/DotFLIP/index.html', UPD_KEY='dotflip-update-resume';
+const MY_VER=(document.querySelector('meta[name=app-version]')||{}).content||'0';
+const verNum=v=>String(v||'').split(/[.\-]/).map(n=>parseInt(n,10)||0);
+function cmpVer(a,b){ const x=verNum(a), y=verNum(b); for(let i=0;i<Math.max(x.length,y.length);i++){ const d=(x[i]||0)-(y[i]||0); if(d) return d>0?1:-1; } return 0; }
+async function remoteVersion(url){
+  const r=await fetch(url+(url.includes('?')?'&':'?')+'t='+Date.now(),{cache:'no-store'}); if(!r.ok) throw new Error('http '+r.status);
+  const m=(await r.text()).match(/<meta name="app-version" content="([^"]+)"/); if(!m) throw new Error('no version'); return m[1]; }
+let updApply=null, updBusy=false, updAskRes=null;
+function updShow(latest,msg,apply){ $('updNew').textContent=latest; $('updMsg').textContent=msg; updApply=apply||null; $('updGo').hidden=!apply; if(apply) $('updGo').focus(); }
+function updMode(ask,msg){ $('updMain').hidden=ask; $('updActs').hidden=ask; $('updAskMsg').hidden=!ask; $('updAskActs').hidden=!ask; $('updTitle').textContent=ask?'업데이트 전에 저장':'업데이트 확인'; if(ask){ $('updAskMsg').textContent=msg; $('updSave').focus(); } }
+async function openUpdate(){
+  closeMenus(); if(S.playing) setPlaying(false); if(updBusy) return;
+  updMode(false); $('updModal').hidden=false; $('updCur').textContent=MY_VER; updShow('확인 중…','',null);
+  const D=window.emberDesktop, now='최신 버전을 쓰고 있어요.';
+  try{
+    if(D&&D.checkUpdate){ // 새 앱 본체: 최신 HTML을 받아 두고, 지금 화면과 다른지 알려 줌
+      const r=await D.checkUpdate()||{};
+      if(r.error&&!r.ready) throw new Error(r.error);
+      const v=r.version||MY_VER;
+      if(!r.ready) return updShow(v,now,null);
+      return updShow(v,(cmpVer(v,MY_VER)>0?'':'버전 번호는 같지만 고친 내용이 있어요. ')+'업데이트하면 앱을 다시 시작하지 않고 바로 적용돼요.',()=>D.applyUpdate());
+    }
+    const web=!D&&/^https?:$/.test(location.protocol);
+    const v=await remoteVersion(web?location.href.split(/[?#]/)[0]:UPD_URL);
+    if(cmpVer(v,MY_VER)<=0) return updShow(v,now,null);
+    if(web) return updShow(v,'업데이트하면 페이지를 다시 불러와 바로 적용돼요.',()=>location.reload());
+    if(D) return updShow(v,'지금 설치된 앱 본체'+(D.appVersion?' ('+D.appVersion+')':'')+'는 실행 중 업데이트를 지원하지 않아요. 앱을 껐다 켜면 새 버전을 받아요. 앱 본체를 새로 설치하면 다음부터는 여기서 바로 업데이트돼요.',null);
+    return updShow(v,'직접 연 HTML 파일은 자동으로 바뀌지 않아요. 새 버전은 '+UPD_URL+' 에서 받을 수 있어요.',null);
+  }catch(_){ updShow('확인하지 못했어요','인터넷 연결을 확인한 뒤 다시 시도해 주세요.',null); }
+}
+const updAsk=msg=>new Promise(res=>{ updAskRes=res; updMode(true,msg); });
+function updAnswer(v){ const r=updAskRes; updAskRes=null; updMode(false); if(r) r(v); }
+function closeUpdate(){ if(updAskRes) return updAnswer('cancel'); if(!updBusy) $('updModal').hidden=true; }
+async function runUpdate(){
+  const go=updApply; if(!go||updBusy) return;
+  if(docChanged&&!S.isSample){ // 포토샵처럼: 저장하지 않은 변경이 있으면 먼저 물음
+    const nm=docFile&&docFile.name?`'${docFile.name}'`:'지금 작업';
+    const a=await updAsk(`업데이트하기 전에 ${nm}의 변경 내용을 저장할까요?\n저장하지 않아도 작업 화면은 업데이트 뒤 그대로 다시 열려요. 실행 취소 기록은 지워져요.`);
+    if(a==='cancel') return;
+    if(a==='save'){ $('updModal').hidden=true; await saveProject(false); if(docChanged) return; $('updModal').hidden=false; } // 저장 취소·실패면 업데이트도 멈춤
+  }
+  updBusy=true; updShow($('updNew').textContent,'작업을 보관하고 새 버전을 불러오는 중…',null);
+  try{ // 지금 작업을 자동 백업 목록에 넣어 두고, 다시 불러온 뒤 이어서 열기
+    const rec={name:baseName()+' (업데이트 전)',time:Date.now(),size:`${S.W}×${S.H} · ${S.N}프레임`,thumb:thumbURL(),data:serialize()};
+    const f=docFile&&docFile.ref; let id; try{ id=await tx('backup','readwrite',o=>o.add(f?{...rec,file:f}:rec)); }catch(_){ id=await tx('backup','readwrite',o=>o.add(rec)); }
+    localStorage.setItem(UPD_KEY,JSON.stringify({id,name:docFile&&docFile.name||null,changed:docChanged&&!S.isSample,sample:!!S.isSample,from:MY_VER,at:Date.now()}));
+  }catch(_){ updBusy=false; updShow($('updNew').textContent,'작업을 보관하지 못해서 업데이트를 멈췄어요. 프로젝트를 저장한 뒤 다시 시도해 주세요.',go); return; }
+  try{ await go(); }catch(_){ updBusy=false; try{ localStorage.removeItem(UPD_KEY); }catch(_){} updShow($('updNew').textContent,'업데이트를 적용하지 못했어요.',go); }
+}
+// 시작할 때: 방금 업데이트로 다시 불러온 거면 보관해 둔 작업을 그대로 열기
+async function resumeAfterUpdate(){
+  let rs=null; try{ rs=JSON.parse(localStorage.getItem(UPD_KEY)||'null'); localStorage.removeItem(UPD_KEY); }catch(_){}
+  if(!rs||rs.sample||Date.now()-(rs.at||0)>10*60000) return false;
+  try{ const rec=await tx('backup','readonly',o=>o.get(rs.id)); if(!rec||!rec.data) return false;
+    await deserialize(rec.data); setDoc(rs.name?{name:rs.name,ref:rec.file||null}:null); docChanged=!!rs.changed;
+    setTimeout(()=>toast(cmpVer(MY_VER,rs.from)>0?`버전 ${MY_VER}(으)로 업데이트했어요`:'새 버전을 적용했어요'),300);
+    return true; }catch(_){ return false; }
+}
+$('updClose').onclick=closeUpdate; $('updCancel').onclick=()=>updAnswer('cancel');
+$('updNoSave').onclick=()=>updAnswer('nosave'); $('updSave').onclick=()=>updAnswer('save');
+$('updForm').addEventListener('submit',e=>{ e.preventDefault(); if(!updAskRes) runUpdate(); });
+$('updModal').addEventListener('keydown',e=>{ if(e.key==='Escape'){ e.stopPropagation(); closeUpdate(); } });
 
 
 
@@ -4005,7 +4088,8 @@ $('exForm').addEventListener('submit',async e=>{
    다른 이름으로 저장(Ctrl+Shift+S): 항상 위치·이름을 묻고, 이후 저장은 새 파일로
    docFile.ref = 데스크톱 앱 경로 · 안드로이드 uri (문자열) / 브라우저 FileSystemFileHandle (File System Access API) */
 let docFile=null;
-function setDoc(f){ docFile=f&&f.name?{name:f.name,ref:f.ref||null}:null; document.title=(docFile?docFile.name+' - ':'')+'DotFLIP'; }
+let docChanged=false; // 마지막 저장(열기·새로 만들기) 뒤에 바뀐 게 있는지 — 업데이트 전에 저장할지 물을 때 씀
+function setDoc(f){ docChanged=false; docFile=f&&f.name?{name:f.name,ref:f.ref||null}:null; document.title=(docFile?docFile.name+' - ':'')+'DotFLIP'; }
 const fsaOK=()=>{ try{ return typeof window.showSaveFilePicker==='function'&&window.self===window.top; }catch(_){ return false; } };
 const PJ_TYPES=[{description:'DotFLIP 프로젝트',accept:{'application/json':['.efl','.json']}}];
 async function fsaWrite(h,text){
@@ -4118,7 +4202,7 @@ function makeZip(files){
 }
 
 /* 자동 저장 (이 브라우저에만) */
-function dirty(){ bkDirty=true; clearTimeout(saveTimer); saveTimer=setTimeout(()=>{ if(S.isSample) return; try{ localStorage.setItem('emberpix-v2',JSON.stringify(serialize())); }catch(_){} },1500); }
+function dirty(){ bkDirty=true; docChanged=true; clearTimeout(saveTimer); saveTimer=setTimeout(()=>{ if(S.isSample) return; try{ localStorage.setItem('emberpix-v2',JSON.stringify(serialize())); }catch(_){} },1500); }
 let toastT=0;
 function toast(msg){ const t=$('toast'); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true,2400); }
 
@@ -4492,6 +4576,8 @@ applyLayout();
 /* ================= 시작 ================= */
 async function boot(){
   buildShapes(); drawBrushPreview();
+  // 업데이트(도움말 › 업데이트 확인)로 다시 불러온 거면 하던 작업을 그대로 이어서 열기
+  if(await resumeAfterUpdate()){ $('pperfect').checked=S.brush.pp; syncGrid(); try{ buildOptBar(); }catch(_){} return; }
   // 항상 빈 캔버스로 시작. 지난 작업은 자동 백업 목록에 넣어 두어 '파일 › 자동 백업 · 복원'에서 열 수 있게
   let kept=false;
   try{ const raw=localStorage.getItem('emberpix-v2')||localStorage.getItem('emberpix-draft'); if(raw){ const o=JSON.parse(raw); await deserialize(o);
