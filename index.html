@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.9.1">
+<meta name="app-version" content="1.9.2">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -1724,7 +1724,7 @@ function drawPreview(f){ fillBg(pctx,S.previewBg); composite(pctx,f,false); }
 
 /* ================= 실행 취소 ================= */
 function cloneLayers(ls){ return ls.map(l=>({...l,cels:l.cels.slice(),effects:JSON.parse(JSON.stringify(l.effects))})); }
-function snap(){ return {t:'st',layers:cloneLayers(S.layers),folders:JSON.parse(JSON.stringify(S.folders)),selF:S.selF,N:S.N,cur:S.cur,layer:S.layer}; }
+function snap(){ return {t:'st',layers:cloneLayers(S.layers),folders:JSON.parse(JSON.stringify(S.folders)),selF:S.selF,N:S.N,Nb:S.Nb,cur:S.cur,layer:S.layer}; }
 function pushUndo(e,label){ e.label=label||undoLabel(e); undo.push(e); histDirty(); if(undo.length>80) undo.shift(); redo.length=0; dirty(); }
 /* 선택 영역도 작업 내역에: 항목의 e.s = 그 작업 직전의 선택 영역. 선택만 바뀐 작업은 t:'sel' */
 function selSnap(){ return sel.mask?{img:sel.mask.getContext('2d').getImageData(0,0,S.W,S.H),has:sel.has}:null; }
@@ -1738,13 +1738,28 @@ function doUndo(from,to,quiet){
   if(e.t==='sel') to.push({t:'sel'});
   else if(e.t==='px'){ const x=e.c.getContext('2d'); to.push({t:'px',c:e.c,img:x.getImageData(0,0,S.W,S.H)}); x.putImageData(e.img,0,0); e.c._v++; }
   else if(e.t==='multi'){ to.push({t:'multi',items:e.items.map(it=>({c:it.c,img:it.c.getContext('2d').getImageData(0,0,S.W,S.H)}))}); e.items.forEach(it=>{ it.c.getContext('2d').putImageData(it.img,0,0); it.c._v++; }); }
-  else { if(e.t==='sz'){ to.push(szSnap()); S.W=e.W; S.H=e.H; resetBuffers(); S.zoom=0; } else to.push(snap()); S.layers=cloneLayers(e.layers); S.layers.forEach(fxChanged); S.folders=JSON.parse(JSON.stringify(e.folders||[])); S.folders.forEach(fxChanged); S.selF=e.selF??null; S.N=e.N; S.cur=Math.min(e.cur,S.N-1); S.layer=Math.min(e.layer,S.layers.length-1); }
+  else { if(e.t==='sz'){ to.push(szSnap()); S.W=e.W; S.H=e.H; resetBuffers(); S.zoom=0; } else to.push(snap()); S.layers=cloneLayers(e.layers); S.layers.forEach(fxChanged); S.folders=JSON.parse(JSON.stringify(e.folders||[])); S.folders.forEach(fxChanged); S.selF=e.selF??null; S.N=e.N; S.Nb=e.Nb??e.N; S.cur=Math.min(e.cur,S.N-1); S.layer=Math.min(e.layer,S.layers.length-1); }
   if(to.length) to[to.length-1].label=e.label;
   if(e.s){ if(to.length) to[to.length-1].s=cs; selRestore(e.s); }
   if(quiet) return; refreshAll(); if(e.t==='sz') applyZoom(); dirty();
 }
 const szSnap=()=>({...snap(),t:'sz',W:S.W,H:S.H});
-function structural(fn){ if(xf) xfCommit(); pushUndo(snap()); fn(); clearSample(); refreshAll(); }
+function structural(fn){ if(xf) xfCommit(); pushUndo(snap()); fn(); fitN(); clearSample(); refreshAll(); }
+/* 활성 프레임 수 = 사용자가 정한 길이(S.Nb: 새 프로젝트·프레임 추가/삽입/삭제·재생 구간 늘리기)와 실제 셀·키프레임이 끝나는 곳 중 큰 쪽.
+   셀 이동·길이 조절로 자동으로 늘어난 칸은 셀이 빠지거나 줄면 바로 다시 줄어듦 */
+function contentEnd(){
+  let e=0;
+  S.layers.forEach(l=>{ for(let i=Math.min(l.cels.length,S.N)-1;i>=0;i--){ const c=l.cels[i]; if(c==null) continue; e=Math.max(e,c==='X'?i:S.N); break; } });  // 마지막 셀이 끝까지 이어지면 끝까지
+  const fk=o=>(o.effects||[]).forEach(x=>{ if(x.k) for(const p in x.k) (x.k[p]||[]).forEach(q=>{ e=Math.max(e,(q.f|0)+1); }); });
+  S.layers.forEach(fk); S.folders.forEach(fk);
+  return e;
+}
+function fitN(){
+  if(!(S.Nb>=1)) S.Nb=S.N;
+  const n=Math.max(1,S.Nb,contentEnd(),S.rFull?0:S.rB+1); if(n>=S.N) return;
+  S.layers.forEach(l=>{ if(l.cels.length>n) l.cels.length=n; }); S.N=n;
+  S.cur=Math.min(S.cur,n-1); S.playIdx=Math.min(S.playIdx,n-1);
+}
 function clearSample(){ if(S.isSample){ S.isSample=false; $('sampleNote').hidden=true; } }
 
 /* ================= 브러시 ================= */
@@ -2194,7 +2209,7 @@ function bindRange2(rt){
       else if(mode==='new'){ S.rA=Math.min(f0,f); S.rB=Math.max(f0,f); }
       else { const len=b0-a0; let a=a0+(f-f0); a=Math.max(0,Math.min(S.N+tlExt-1-len,a)); S.rA=a; S.rB=a+len; }
       paintRange(rt); };
-    const up=()=>{ rt.classList.remove('drag'); rt.removeEventListener('pointermove',mv); rt.removeEventListener('pointerup',up); rt.removeEventListener('pointercancel',up); if(S.playing){ S.playIdx=S.rA; } if(S.rB>=S.N){ const a=S.rA, b=S.rB; pushUndo(snap()); addFrames(S.rB-S.N+1); S.rA=a; S.rB=b; S.rFull=false; refreshAll(); S.rA=a; S.rB=b; paintRange(); toast(`재생 구간에 맞춰 ${S.N}프레임으로 늘렸어요`); } dirty(); };
+    const up=()=>{ rt.classList.remove('drag'); rt.removeEventListener('pointermove',mv); rt.removeEventListener('pointerup',up); rt.removeEventListener('pointercancel',up); if(S.playing){ S.playIdx=S.rA; } if(S.rB>=S.N){ const a=S.rA, b=S.rB; pushUndo(snap()); addFrames(S.rB-S.N+1); S.Nb=S.N; S.rA=a; S.rB=b; S.rFull=false; refreshAll(); S.rA=a; S.rB=b; paintRange(); toast(`재생 구간에 맞춰 ${S.N}프레임으로 늘렸어요`); } dirty(); };
     rt.addEventListener('pointermove',mv); rt.addEventListener('pointerup',up); rt.addEventListener('pointercancel',up);
   });
   rt.addEventListener('dblclick',()=>{ S.rA=0; S.rB=S.N-1; paintRange(rt); dirty(); });
@@ -2413,8 +2428,8 @@ function clearCel(){ const c=resolve(L(),S.cur); if(!c) return; const x=c.getCon
 /* 뒤에 프레임을 붙일 때 마지막 셀이 따라 늘어나지 않도록 경계에 'X'(빈 셀)를 둠 */
 function padLayer(o,newN){ const L0=o.cels.length; if(newN<=L0) return; let hold=false; for(let i=L0-1;i>=0;i--){ const c=o.cels[i]; if(c==='X') break; if(c){ hold=true; break; } } for(let i=L0;i<newN;i++) o.cels.push(i===L0&&hold?'X':null); }
 function addFrames(n){ S.N+=n; S.layers.forEach(l=>padLayer(l,S.N)); }
-function insFrame(){ structural(()=>{ S.layers.forEach(l=>l.cels.splice(S.cur+1,0,null)); S.N++; S.cur++; }); }
-function delFrame(){ if(S.N<=1) return; structural(()=>{ S.layers.forEach(l=>l.cels.splice(S.cur,1)); S.N--; S.cur=Math.min(S.cur,S.N-1); }); }
+function insFrame(){ structural(()=>{ S.layers.forEach(l=>l.cels.splice(S.cur+1,0,null)); S.N++; S.Nb=Math.min(S.N,(S.Nb||S.N-1)+1); S.cur++; }); }
+function delFrame(){ if(S.N<=1) return; structural(()=>{ S.layers.forEach(l=>l.cels.splice(S.cur,1)); S.N--; S.Nb=Math.min(S.Nb||S.N,S.N); S.cur=Math.min(S.cur,S.N-1); }); }
 /* 레이어 */
 function addLayer(){ structural(()=>{ let at=S.layer+1, fo=L()?L().folder:null; const n=newLayer(), cur=L();
   let over=S.folders.filter(E=>cur&&E.at===cur.id&&fEmpty(E));  // 지금 레이어 바로 위 빈 폴더는 새 레이어 위에 그대로
@@ -2608,7 +2623,7 @@ function layerDragStart(e,row,src,box,sel){
 }
 const on=(id,fn)=>$(id).addEventListener('click',fn);
 on('cNew',newCelHere); on('cNext',newCelNext); on('cDup',dupCel); on('cBlank',blankCel); on('cHold',holdCel); on('cClear',clearCel);
-on('fIns',insFrame); on('fAdd',()=>structural(()=>addFrames(1))); on('fDel',delFrame);
+on('fIns',insFrame); on('fAdd',()=>structural(()=>{ addFrames(1); S.Nb=S.N; })); on('fDel',delFrame);
 on('lAdd',addLayer); on('lDup',dupLayer); on('lDel',delLayer); on('lUp',()=>moveLayer(1)); on('lDown',()=>moveLayer(-1));
 on('btnUndo',()=>doUndo(undo,redo)); on('btnRedo',()=>doUndo(redo,undo));
 
@@ -4232,7 +4247,7 @@ $('newForm').addEventListener('submit',e=>{
   newProject(w,h,n); hideStart(); $('newModal').hidden=true; toast(`${w}×${h}, ${n}프레임으로 새로 만들었어요`);
 });
 function newProject(w,h,n){
-  setPlaying(false); S.W=w; S.H=h; S.N=n; S.rFull=true; resetBuffers();
+  setPlaying(false); S.W=w; S.H=h; S.N=n; S.Nb=n; S.rFull=true; resetBuffers();
   S.layers=[]; S.folders=[]; S.selF=null; S.layers.push(newLayer('레이어 1')); S.layer=0; S.cur=0; undo.length=0; redo.length=0;
   S.isSample=false; $('sampleNote').hidden=true; S.zoom=0; applyZoom(); refreshAll(); dirty(); setDoc(null);
 }
@@ -4408,7 +4423,7 @@ $('fileImport').onchange=async e=>{
   if(!list.length) return;
   if(stImporting){ stImporting=false; S.isSample=true; } hideStart();
   let imgs; try{ imgs=await Promise.all(list.map(f=>loadImg(URL.createObjectURL(f)))); }catch(_){ toast('이미지를 읽지 못했어요'); return; }
-  if(S.isSample){ S.W=imgs[0].naturalWidth; S.H=imgs[0].naturalHeight; S.N=Math.max(1,imgs.length); resetBuffers(); S.layers=[]; S.folders=[]; S.selF=null; S.layer=-1; S.cur=0; undo.length=0; redo.length=0; S.zoom=0; applyZoom(); S.isSample=false; $('sampleNote').hidden=true; }
+  if(S.isSample){ S.W=imgs[0].naturalWidth; S.H=imgs[0].naturalHeight; S.N=Math.max(1,imgs.length); S.Nb=S.N; resetBuffers(); S.layers=[]; S.folders=[]; S.selF=null; S.layer=-1; S.cur=0; undo.length=0; redo.length=0; S.zoom=0; applyZoom(); S.isSample=false; $('sampleNote').hidden=true; }
   else pushUndo(snap());
   if(imgs.length>S.N) addFrames(imgs.length-S.N);
   const l=newLayer('불러온 PNG');
@@ -4422,7 +4437,7 @@ const serFx=e=>({type:e.type,on:e.on,v:e.v,k:e.k&&Object.keys(e.k).length?e.k:un
 const BLENDS=['source-over','lighter','screen','multiply','overlay','color-dodge'];
 function desFx(list){ return (list||[]).filter(e=>FX[e.type]).map(e=>{ if(e.type==='gradientMap'&&e.v&&e.v.c1&&!e.v.grad) e.v.grad={stops:[{p:0,c:e.v.c1},{p:.5,c:e.v.c2},{p:1,c:e.v.c3}]}; const n=newFx(e.type); n.on=e.on!==false; n.open=false; Object.keys(n.v).forEach(k=>{ if(e.v&&k in e.v) n.v[k]=e.v[k]; }); if(e.k){ n.k={}; for(const p in e.k) if(p in n.v&&Array.isArray(e.k[p])) n.k[p]=e.k[p]; } return n; }); }
 function serialize(){
-  return {app:'fx-flipbook',v:2,W:S.W,H:S.H,N:S.N,fps:S.fps,cur:S.cur,layer:S.layer,rA:S.rA,rB:S.rB,rFull:S.rFull,
+  return {app:'fx-flipbook',v:2,W:S.W,H:S.H,N:S.N,Nb:S.Nb,fps:S.fps,cur:S.cur,layer:S.layer,rA:S.rA,rB:S.rB,rFull:S.rFull,
     folders:S.folders.map(F=>({id:F.id,name:F.name,visible:F.visible,opacity:F.opacity,blend:F.blend,open:F.open,effects:F.effects.map(serFx),gap:fEmpty(F)?fGap(F):undefined})),
     layers:S.layers.map(l=>({name:l.name,visible:l.visible,alock:l.alock||undefined,clip:l.clip||undefined,opacity:l.opacity,blend:l.blend,folder:l.folder??undefined,effects:l.effects.map(serFx),
       cels:l.cels.map(c=>isCel(c)?c.toDataURL('image/png'):c)}))};
@@ -4445,6 +4460,7 @@ async function deserialize(o){
   S.rFull=o.rFull!==false; S.rA=o.rA|0; S.rB=o.rB==null?S.N-1:o.rB|0;
   folders.forEach(F=>{ if(F._gap==null) return; const k=Math.max(0,Math.min(F._gap,layers.length)); F.at=k>0?layers[k-1].id:null; F.ai=k; delete F._gap; });  // 빈 폴더 자리
   S.layers=layers; S.folders=folders; S.selF=null; S.cur=Math.min(o.cur|0,S.N-1); S.layer=Math.min(Math.max(0,o.layer|0),S.layers.length-1);
+  S.Nb=o.Nb>=1?Math.min(o.Nb|0,S.N):(contentEnd()||S.N); fitN();  // 예전 파일: 저장된 길이 대신 실제 셀이 끝나는 곳까지
   if(o.fps){ $('fps').value=o.fps; $('fps').dispatchEvent(new Event('input')); }
   undo.length=0; redo.length=0; S.isSample=false; $('sampleNote').hidden=true; S.zoom=0; hideStart(); applyZoom(); refreshAll();
 }
@@ -4473,7 +4489,7 @@ function toast(msg){ const t=$('toast'); t.textContent=msg; t.hidden=false; clea
 
 /* ================= 예시: 에너지 버스트 (3 레이어) ================= */
 function buildSample(){
-  S.W=256; S.H=256; S.N=12; resetBuffers(); S.layers=[]; S.folders=[]; S.selF=null;
+  S.W=256; S.H=256; S.N=12; S.Nb=12; resetBuffers(); S.layers=[]; S.folders=[]; S.selF=null;
   const cx=128, cy=128, N=S.N; let sd=7; const rnd=()=>((sd=(sd*16807)%2147483647)/2147483647);
   const sparks=Array.from({length:14},()=>({a:rnd()*TAU,sp:.7+rnd()*.6,len:.5+rnd()*.6}));
   const ring=newLayer('링'); ring.blend='lighter';
