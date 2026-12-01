@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.7.0">
+<meta name="app-version" content="1.8.0">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -195,6 +195,13 @@ header{flex:none;margin-bottom:6px;display:flex;align-items:center;gap:6px;flex-
 .ll-fic{width:40px;height:30px;flex:none;display:grid;place-items:center;color:#c9b88a}
 .ll-fic svg,.tl .fic svg{width:22px;height:22px;fill:rgba(201,184,138,.18);stroke:currentColor;stroke-width:1.6}
 .ll-grp.in{margin-left:16px;border-left:2px solid #4a5058}
+/* 클리핑 마스크: 들여쓰기 + 꺾인 화살표, 베이스 이름 밑줄 (포토샵식) */
+.clipar{flex:none;width:12px;height:12px;display:grid;place-items:center;color:#b8b8bd;margin:0 -2px 0 6px}
+.clipar svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.ll-row.cbase .ll-nm,.tl .lh.cbase .nm{text-decoration:underline;text-underline-offset:2px}
+.tl .lh.clip{padding-left:16px}.tl .lh.in.clip{padding-left:26px}
+.tl .lh .clipar{margin-right:0}
+.altk .ll-row:not(.fold),.altk .tl .lh:not(.fold){cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Cg fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h9v11M9.5 12.5L13 16l3.5-3.5' stroke='%23000' stroke-width='4'/%3E%3Cpath d='M4 5h9v11M9.5 12.5L13 16l3.5-3.5' stroke='%23fff' stroke-width='1.6'/%3E%3C/g%3E%3C/svg%3E") 11 11, alias}
 .tl>.lh.fold,.tl>.fcell{height:26px}
 .tl .lh.fold{background:#2b2b2b}.tl .lh.fold.sel{background:var(--sel)}
 .tl .fic{color:#c9b88a;display:flex}.tl .fic svg{width:16px;height:16px}
@@ -907,6 +914,7 @@ canvas,.st-card img{image-rendering:pixelated}
           <div class="menu-sep" role="separator"></div>
           <button role="menuitem" data-cmd="layer.vis"><span>레이어 보이기 / 숨기기</span><kbd></kbd></button>
           <button role="menuitem" data-cmd="layer.alock"><span>알파 잠금</span><kbd></kbd></button>
+          <button role="menuitem" data-cmd="layer.clip"><span>클리핑 마스크 만들기 / 해제</span><kbd></kbd></button>
           <button role="menuitem" data-cmd="layer.style"><span>레이어 스타일 (효과)…</span><kbd></kbd></button>
           <div class="menu-sep" role="separator"></div>
           <button role="menuitem" data-cmd="folder.new"><span>새 폴더</span><kbd></kbd></button>
@@ -1462,7 +1470,7 @@ function resetBuffers(){
   $('chipSize').textContent=S.W+'×'+S.H;
 }
 const L=()=>S.layers[S.layer];
-function newLayer(name){ return {id:layerSeq++, name:name||('레이어 '+(S.layers.length+1)), visible:true, opacity:1, blend:'source-over', effects:[], fxSig:'', folder:null, alock:false, cels:Array(S.N).fill(null)}; }
+function newLayer(name){ return {id:layerSeq++, name:name||('레이어 '+(S.layers.length+1)), visible:true, opacity:1, blend:'source-over', effects:[], fxSig:'', folder:null, alock:false, clip:false, cels:Array(S.N).fill(null)}; }
 function resolveIdx(l,f){ for(let i=Math.min(f,S.N-1);i>=0;i--){ const c=l.cels[i]; if(c==='X') return -1; if(c) return i; } return -1; }
 function resolve(l,f){ const i=resolveIdx(l,f); return i<0?null:l.cels[i]; }
 
@@ -1589,21 +1597,42 @@ function layerSrc(l,li,f,live){
 }
 function drawL(ctx,l,li,f,live){ if(!l.visible) return; const src=layerSrc(l,li,f,live); if(!src) return; ctx.save(); ctx.globalAlpha=l.opacity; ctx.globalCompositeOperation=l.blend; ctx.drawImage(src,0,0); ctx.restore(); }
 const gBufs=new Map();
+/* 클리핑 마스크 (포토샵식): l.clip인 레이어는 바로 아래 레이어(베이스)의 불투명한 곳에만 보여요.
+   여러 장 연속 클리핑 가능, 폴더 안에서는 같은 폴더 레이어끼리만, 폴더 밖 레이어는 바로 아래 폴더 전체를 베이스로 써요.
+   베이스의 불투명도·혼합 모드는 클리핑 그룹 전체에 적용 (포토샵과 같음) */
+function canClip(li){ const l=S.layers[li]; return !!l&&li>0&&(l.folder==null||S.layers[li-1].folder===l.folder); }
+function clipOn(li){ const l=S.layers[li]; return !!(l&&l.clip)&&canClip(li); }
+const cBufs=[];
+function cBuf(k){ let c=cBufs[k]; if(!c||c.width!==S.W||c.height!==S.H){ c=mk(S.W,S.H); cBufs[k]=c; } return c; }
+function drawUnit(ctx,u,clips,f,live,d){
+  if(!u.vis) return; const src=u.src(); if(!src) return;
+  if(!clips.length){ ctx.save(); ctx.globalAlpha=u.op; ctx.globalCompositeOperation=u.blend; ctx.drawImage(src,0,0); ctx.restore(); return; }
+  const b=cBuf(d*2), bx=b.getContext('2d'); bx.save(); bx.clearRect(0,0,S.W,S.H); bx.drawImage(src,0,0);
+  for(const i of clips){ const l=S.layers[i]; if(!l.visible) continue; const s=layerSrc(l,i,f,live); if(!s) continue;
+    if(l.blend==='source-over'){ bx.globalCompositeOperation='source-atop'; bx.globalAlpha=l.opacity; bx.drawImage(s,0,0); continue; }
+    // 혼합 모드가 있으면: 베이스+지금까지 결과 위에 혼합한 뒤, 베이스 알파 안에만 얹기
+    const t=cBuf(d*2+1), tx=t.getContext('2d'); tx.save(); tx.clearRect(0,0,S.W,S.H); tx.drawImage(b,0,0); tx.globalCompositeOperation=l.blend; tx.globalAlpha=l.opacity; tx.drawImage(s,0,0); tx.restore();
+    bx.globalCompositeOperation='source-atop'; bx.globalAlpha=1; bx.drawImage(t,0,0); }
+  bx.restore();
+  ctx.save(); ctx.globalAlpha=u.op; ctx.globalCompositeOperation=u.blend; ctx.drawImage(b,0,0); ctx.restore();
+}
+/* a..b 범위를 아래부터 합성. d=0: 맨 위 단계(폴더 묶음 처리), d=1: 폴더 안 */
+function drawRange(ctx,a,b,f,live,d){
+  for(let li=a;li<=b;){
+    const l=S.layers[li], F=(d===0&&l.folder!=null)?getF(l.folder):null; let j=li, u;
+    if(F){ while(j+1<=b&&S.layers[j+1].folder===F.id) j++; const a0=li, b0=j; u={vis:F.visible,op:F.opacity,blend:F.blend,src:()=>groupOut(F,a0,b0,f,live)}; }
+    else { const i0=li; u={vis:l.visible,op:l.opacity,blend:l.blend,src:()=>layerSrc(l,i0,f,live)}; }
+    const clips=[]; while(j+1<=b&&clipOn(j+1)) clips.push(++j);
+    drawUnit(ctx,u,clips,f,live,d); li=j+1;
+  }
+}
 /* 폴더 합성: 안의 레이어를 먼저 합친 뒤 폴더 효과를 한 번에 적용 */
 function groupOut(F,a,b,f,live){
   let g=gBufs.get(F.id); if(!g||g.width!==S.W||g.height!==S.H){ g=mk(S.W,S.H); gBufs.set(F.id,g); }
-  const x=g.getContext('2d'); x.clearRect(0,0,S.W,S.H); for(let i=a;i<=b;i++) drawL(x,S.layers[i],i,f,live);
+  const x=g.getContext('2d'); x.clearRect(0,0,S.W,S.H); drawRange(x,a,b,f,live,1);
   return F.fxSig?applyFx(F,g,f==null?S.cur:f):g;
 }
-function composite(ctx,f,live){
-  for(let li=0;li<S.layers.length;){
-    const l=S.layers[li], F=l.folder!=null?getF(l.folder):null;
-    if(!F){ drawL(ctx,l,li,f,live); li++; continue; }
-    let j=li; while(j+1<S.layers.length&&S.layers[j+1].folder===F.id) j++;
-    if(F.visible){ const g=groupOut(F,li,j,f,live); ctx.save(); ctx.globalAlpha=F.opacity; ctx.globalCompositeOperation=F.blend; ctx.drawImage(g,0,0); ctx.restore(); }
-    li=j+1;
-  }
-}
+function composite(ctx,f,live){ drawRange(ctx,0,S.layers.length-1,f,live,0); }
 const BG={dark:'#000',gray:'#5a5a5a',white:'#fff'};
 function fillBg(ctx,key){ ctx.clearRect(0,0,S.W,S.H); const c=BG[key]||(/^#/.test(key)?key:null); if(c){ ctx.fillStyle=c; ctx.fillRect(0,0,S.W,S.H); } }
 let onionBuf=null;
@@ -1945,17 +1974,17 @@ function buildTimeline(){
   for(let li=S.layers.length-1;li>=0;li--){
     const l=S.layers[li], LF=l.folder!=null?getF(l.folder):null;
     if(LF){ if(li===S.layers.length-1||S.layers[li+1].folder!==LF.id) tlFolderRow(g,LF); if(!LF.open) continue; }
-    const hd=document.createElement('div'); hd.className='lh'+(li===S.layer&&S.selF==null?' sel':'')+(LF?' in':'');
+    const tClip=clipOn(li), hd=document.createElement('div'); hd.className='lh'+(li===S.layer&&S.selF==null?' sel':'')+(LF?' in':'')+(tClip?' clip':'')+(!tClip&&clipOn(li+1)&&S.layers[li+1].folder===l.folder?' cbase':'');
     const eye=document.createElement('button'); eye.className='eye'+(l.visible?'':' off'); eye.setAttribute('aria-label',l.visible?'레이어 숨기기':'레이어 보이기');
     eye.innerHTML=l.visible?'<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>':'<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.9M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 4.4-1"/></svg>';
     eye.onclick=ev=>{ ev.stopPropagation(); l.visible=!l.visible; buildTimeline(); requestRender(); dirty(); };
     const nm=document.createElement('span'); nm.className='nm'; nm.textContent=l.name; nm.title='더블클릭: 이름 바꾸기'; nm.dataset.ref=li;
-    hd.append(eye,nm,aBtn(l));
+    hd.append(eye); if(tClip) hd.append(clipMark()); hd.append(nm,aBtn(l));
     if(l.fxSig){ const b=document.createElement('span'); b.className='fxb'; b.textContent='fx'; b.title='레이어 효과 (더블클릭: 레이어 스타일)'; b.ondblclick=ev=>{ ev.stopPropagation(); openFxDlg(li); }; hd.append(b); }
     const hasK=l.effects.some(e=>e.k&&Object.keys(e.k).length);
     { const c=document.createElement('button'); c.className='kcar'+(l.effects.length?'':' none'); c.textContent=l.tlOpen?'▾':'▸'; c.title=l.effects.length?'효과 · 키프레임 펼치기/접기':'효과 없음'; c.setAttribute('aria-label',c.title); c.setAttribute('aria-expanded',!!l.tlOpen); c.disabled=!l.effects.length;
       if(hasK&&!l.tlOpen) c.classList.add('haskey'); c.onclick=ev=>{ ev.stopPropagation(); l.tlOpen=!l.tlOpen; buildTimeline(); }; c.ondblclick=ev=>ev.stopPropagation(); hd.prepend(c); }
-    hd.onclick=()=>selectLayer(li);
+    hd.onclick=ev=>{ if(ev.altKey&&!ev.target.closest('button')){ altClip(ev,li,hd); return; } selectLayer(li); };
     g.append(hd);
     let n=0; const keyNum=[]; l.cels.forEach((c,i)=>{ if(isCel(c)) keyNum[i]=++n; });
     for(let f=0;f<S.N;f++){
@@ -2319,7 +2348,27 @@ function insFrame(){ structural(()=>{ S.layers.forEach(l=>l.cels.splice(S.cur+1,
 function delFrame(){ if(S.N<=1) return; structural(()=>{ S.layers.forEach(l=>l.cels.splice(S.cur,1)); S.N--; S.cur=Math.min(S.cur,S.N-1); }); }
 /* 레이어 */
 function addLayer(){ structural(()=>{ let at=S.layer+1, fo=L()?L().folder:null; if(S.selF!=null){ at=fRange(S.selF)[1]+1; fo=S.selF; } const n=newLayer(); n.folder=fo; S.layers.splice(at,0,n); S.layer=at; S.selF=null; }); }
-function dupLayer(){ if(S.selF!=null) return dupFolder(S.selF); structural(()=>{ const s=L(); const l=newLayer(s.name+' 복사'); Object.assign(l,{visible:s.visible,opacity:s.opacity,blend:s.blend,folder:s.folder,effects:JSON.parse(JSON.stringify(s.effects))}); l.cels=s.cels.map(c=>{ if(!isCel(c)) return c; const n=newCel(); n.getContext('2d').drawImage(c,0,0); return n; }); fxChanged(l); S.layers.splice(S.layer+1,0,l); S.layer++; }); }
+/* 클리핑 마스크 만들기 / 해제 (Ctrl+Alt+G). 해제하면 그 위로 이어진 클리핑 레이어도 함께 풀려요 (포토샵과 같음) */
+function toggleClip(li){
+  const l=S.layers[li]; if(!l) return;
+  if(clipOn(li)){ const ids=[]; for(let i=li;i<S.layers.length&&clipOn(i);i++) ids.push(i);
+    if(xf) xfCommit(); pushUndo(snap(),'클리핑 마스크 해제'); ids.forEach(i=>S.layers[i].clip=false); clearSample(); refreshAll();
+    toast(`클리핑 마스크 해제했어요 · ${l.name}`+(ids.length>1?` 외 ${ids.length-1}개`:'')); return; }
+  if(!canClip(li)){ if(l.clip){ l.clip=false; refreshAll(); } toast(li>0?'아래에 같은 폴더 레이어가 없어서 클리핑할 수 없어요':'아래에 클리핑할 레이어가 없어요'); return; }
+  if(xf) xfCommit(); pushUndo(snap(),'클리핑 마스크 만들기'); l.clip=true; clearSample(); refreshAll();
+  const b=S.layers[li-1], bf=l.folder==null&&b.folder!=null?getF(b.folder):null;
+  toast(`클리핑 마스크 · ${l.name} → ${bf?bf.name:b.name}`);
+}
+/* Alt+클릭: 레이어 경계 근처(위 6px)면 위 레이어를, 아니면 이 레이어를 아래 레이어에 클리핑 / 해제 */
+function altClip(ev,li,el){ const r=el.getBoundingClientRect(); let t=li;
+  if(ev.clientY-r.top<6&&li+1<S.layers.length&&S.layers[li+1].folder===S.layers[li].folder) t=li+1;
+  toggleClip(t); }
+const CLIP_SVG='<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2.5h5.5v7M5 7.2l2.5 2.5L10 7.2"/></svg>';
+function clipMark(){ const s=document.createElement('span'); s.className='clipar'; s.innerHTML=CLIP_SVG; s.title='클리핑 마스크: 아래 레이어의 칠한 곳에만 보여요 (Ctrl+Alt+G로 해제)'; return s; }
+addEventListener('keydown',e=>{ if(e.key==='Alt') document.body.classList.add('altk'); });
+addEventListener('keyup',e=>{ if(e.key==='Alt') document.body.classList.remove('altk'); });
+addEventListener('blur',()=>document.body.classList.remove('altk'));
+function dupLayer(){ if(S.selF!=null) return dupFolder(S.selF); structural(()=>{ const s=L(); const l=newLayer(s.name+' 복사'); Object.assign(l,{visible:s.visible,opacity:s.opacity,blend:s.blend,clip:!!s.clip,folder:s.folder,effects:JSON.parse(JSON.stringify(s.effects))}); l.cels=s.cels.map(c=>{ if(!isCel(c)) return c; const n=newCel(); n.getContext('2d').drawImage(c,0,0); return n; }); fxChanged(l); S.layers.splice(S.layer+1,0,l); S.layer++; }); }
 function delLayer(){ if(S.selF!=null) return delFolder(S.selF); if(S.layers.length<=1) return; structural(()=>{ S.layers.splice(S.layer,1); S.layer=Math.max(0,S.layer-1); }); }
 function moveLayer(d){
   if(S.selF!=null) return moveFolder(S.selF,d);
@@ -2361,7 +2410,7 @@ function ungroup(id){ structural(()=>{ S.layers.forEach(l=>{ if(l.folder===id) l
 function delFolder(id){ if(S.layers.every(l=>l.folder===id)){ toast('레이어가 하나는 남아 있어야 해요'); return; }
   structural(()=>{ const a=fRange(id)[0]; S.layers=S.layers.filter(l=>l.folder!==id); S.folders=S.folders.filter(F=>F.id!==id); S.selF=null; S.layer=Math.max(0,Math.min(a,S.layers.length-1)); }); }
 function dupFolder(id){ structural(()=>{ const F=getF(id), [a,b]=fRange(id), N2=newFolder(F.name+' 복사'); Object.assign(N2,{visible:F.visible,opacity:F.opacity,blend:F.blend,open:F.open,effects:JSON.parse(JSON.stringify(F.effects))}); fxChanged(N2); S.folders.push(N2);
-  const cp=S.layers.slice(a,b+1).map(s=>{ const l=newLayer(s.name); Object.assign(l,{visible:s.visible,opacity:s.opacity,blend:s.blend,folder:N2.id,effects:JSON.parse(JSON.stringify(s.effects))}); l.cels=s.cels.map(c=>{ if(!isCel(c)) return c; const n=newCel(); n.getContext('2d').drawImage(c,0,0); return n; }); fxChanged(l); return l; });
+  const cp=S.layers.slice(a,b+1).map(s=>{ const l=newLayer(s.name); Object.assign(l,{visible:s.visible,opacity:s.opacity,blend:s.blend,clip:!!s.clip,folder:N2.id,effects:JSON.parse(JSON.stringify(s.effects))}); l.cels=s.cels.map(c=>{ if(!isCel(c)) return c; const n=newCel(); n.getContext('2d').drawImage(c,0,0); return n; }); fxChanged(l); return l; });
   S.layers.splice(b+1,0,...cp); S.layer=b+cp.length; S.selF=N2.id; }); }
 function moveToFolder(li,id){ structural(()=>{ const l=S.layers[li]; S.layers.splice(li,1); l.folder=id; const b=fRange(id)[1]; S.layers.splice(b+1,0,l); S.layer=b+1; S.selF=null; getF(id).open=true; }); }
 function unFolder(li){ structural(()=>{ const l=S.layers[li], id=l.folder; S.layers.splice(li,1); l.folder=null; const b=fRange(id)[1], at=b<0?li:b+1; S.layers.splice(at,0,l); S.layer=at; S.selF=null; }); }
@@ -2572,6 +2621,8 @@ function openCtx(li,x,y){
   add(l.effects.length&&l.effects.some(e=>e.on)?'효과 모두 숨기기':'효과 모두 보이기',()=>toggleAllFx(l),!l.effects.length);
   add('효과 지우기',()=>structural(()=>{ l.effects=[]; fxChanged(l); }),!l.effects.length);
   sep();
+  add(clipOn(li)?'클리핑 마스크 해제  (Ctrl+Alt+G)':'클리핑 마스크 만들기  (Ctrl+Alt+G)',()=>toggleClip(li),!clipOn(li)&&!canClip(li));
+  sep();
   add('새 폴더로 묶기  (Ctrl+G)',()=>groupLayer(),l.folder!=null);
   if(l.folder!=null) add('폴더에서 빼기',()=>unFolder(li));
   S.folders.filter(F=>F.id!==l.folder).forEach(F=>add(`'${escH(F.name)}' 폴더로 이동`,()=>moveToFolder(li,F.id)));
@@ -2630,13 +2681,14 @@ const BLEND_NAME={'source-over':'보통','lighter':'가산','screen':'스크린'
 let llSig='', llRefs=[];
 function buildLayerList(){
   const box=$('layerList'); if(!box) return;
-  const sig=JSON.stringify([S.layers.map(l=>[l.id,l.name,l.visible,!!l.alock,l.fxOpen,l.folder,l.effects.map(e=>[e.id,e.type,e.on])]),S.folders.map(F=>[F.id,F.name,F.visible,F.open,F.fxOpen,F.effects.map(e=>[e.id,e.type,e.on])])]);
+  const sig=JSON.stringify([S.layers.map(l=>[l.id,l.name,l.visible,!!l.alock,!!l.clip,l.fxOpen,l.folder,l.effects.map(e=>[e.id,e.type,e.on])]),S.folders.map(F=>[F.id,F.name,F.visible,F.open,F.fxOpen,F.effects.map(e=>[e.id,e.type,e.on])])]);
   if(sig===llSig&&box.children.length&&llRefs.length===S.layers.length&&llRefs.every((x,i)=>x===S.layers[i])){ box.querySelectorAll('.ll-row').forEach(r=>{ const on=r.dataset.fid?S.selF===+r.dataset.fid:(S.selF==null&&+r.dataset.li===S.layer); r.classList.toggle('sel',on); r.setAttribute('aria-selected',on); }); updateLayerThumbs(); return; }
   llSig=sig; llRefs=S.layers.slice(); box.textContent='';
   for(let li=S.layers.length-1;li>=0;li--){
     const l=S.layers[li], row=document.createElement('div'), LF=l.folder!=null?getF(l.folder):null, isSel=li===S.layer&&S.selF==null;
     if(LF){ if(li===S.layers.length-1||S.layers[li+1].folder!==LF.id) llFolderRow(box,LF); if(!LF.open) continue; }
-    row.className='ll-row'+(isSel?' sel':'')+(l.visible?'':' hid'); row.setAttribute('role','option'); row.setAttribute('aria-selected',isSel); row.dataset.li=li;
+    const isClip=clipOn(li), isBase=!isClip&&clipOn(li+1)&&S.layers[li+1].folder===l.folder;
+    row.className='ll-row'+(isSel?' sel':'')+(l.visible?'':' hid')+(isClip?' clip':'')+(isBase?' cbase':''); row.setAttribute('role','option'); row.setAttribute('aria-selected',isSel); row.dataset.li=li;
     const th=mk(88,88); th.className='ll-thumb bg-checker';
     const eye=document.createElement('button'); eye.className='eye'+(l.visible?'':' off'); eye.setAttribute('aria-label',l.visible?'레이어 숨기기':'레이어 보이기');
     eye.innerHTML=l.visible?'<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>':'<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.9M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 4.4-1"/></svg>';
@@ -2644,12 +2696,12 @@ function buildLayerList(){
     const info=document.createElement('div'); info.className='ll-info';
     const nm=document.createElement('div'); nm.className='ll-nm'; nm.textContent=l.name;
     const meta=document.createElement('div'); meta.className='ll-meta';
-    info.append(nm,meta); row.append(eye,th,info,aBtn(l));
+    info.append(nm,meta); row.append(eye); if(isClip) row.append(clipMark()); row.append(th,info,aBtn(l));
     if(l.effects.length){ const fi=document.createElement('span'); fi.className='ll-fxi'; fi.textContent='fx'; fi.title='레이어 효과';
       const ca=document.createElement('button'); ca.className='ll-caret'; ca.textContent=l.fxOpen===false?'▸':'▾'; ca.setAttribute('aria-label',l.fxOpen===false?'효과 목록 펼치기':'효과 목록 접기');
       ca.onclick=ev=>{ ev.stopPropagation(); l.fxOpen=l.fxOpen===false; buildLayerList(); }; ca.ondblclick=ev=>ev.stopPropagation();
       row.append(fi,ca); }
-    row.onclick=()=>{ if(!isSelRef(li)) selectLayer(li); };
+    row.onclick=ev=>{ if(ev.altKey&&!ev.target.closest('button')){ altClip(ev,li,row); return; } if(!isSelRef(li)) selectLayer(li); };
     row.ondblclick=ev=>{ if(ev.target.closest('.eye,input')) return; if(ev.target.closest('.ll-nm')) renameLayer(li); else openFxDlg(li); };
     row.oncontextmenu=ev=>{ ev.preventDefault(); openCtx(li,ev.clientX,ev.clientY); };
     const grp=document.createElement('div'); grp.className='ll-grp'+(LF?' in':''); grp.append(row);
@@ -2672,7 +2724,7 @@ function llSubs(grp,l,ref){
 }
 function llFolderRow(box,F){
   const ref='f'+F.id, grp=document.createElement('div'); grp.className='ll-grp fold';
-  const row=document.createElement('div'), isSel=S.selF===F.id; row.className='ll-row fold'+(isSel?' sel':'')+(F.visible?'':' hid'); row.setAttribute('role','option'); row.setAttribute('aria-selected',isSel); row.dataset.fid=F.id;
+  const row=document.createElement('div'), isSel=S.selF===F.id, fr=fRange(F.id); row.className='ll-row fold'+(isSel?' sel':'')+(F.visible?'':' hid')+(fr[1]>=0&&clipOn(fr[1]+1)?' cbase':''); row.setAttribute('role','option'); row.setAttribute('aria-selected',isSel); row.dataset.fid=F.id;
   const oc=document.createElement('button'); oc.className='ll-caret'; oc.textContent=F.open?'▾':'▸'; oc.setAttribute('aria-label',F.open?'폴더 접기':'폴더 펼치기'); oc.setAttribute('aria-expanded',!!F.open);
   oc.onclick=ev=>{ ev.stopPropagation(); F.open=!F.open; buildTimeline(); }; oc.ondblclick=ev=>ev.stopPropagation();
   const eye=document.createElement('button'); eye.className='eye'+(F.visible?'':' off'); eye.setAttribute('aria-label',F.visible?'폴더 숨기기':'폴더 보이기'); eye.innerHTML=F.visible?EYE_ON:EYE_OFF;
@@ -3213,6 +3265,7 @@ const CMDS=[
   ['레이어','layer.del','레이어 삭제',[],()=>delLayer()],
   ['레이어','layer.moveUp','레이어 위로 이동',['Ctrl+]'],()=>moveLayer(1)],
   ['레이어','layer.moveDown','레이어 아래로 이동',['Ctrl+['],()=>moveLayer(-1)],
+  ['레이어','layer.clip','클리핑 마스크 만들기 / 해제',['Ctrl+Alt+G'],()=>{ if(S.selF!=null){ toast('폴더에는 클리핑 마스크를 쓸 수 없어요'); return; } toggleClip(S.layer); }],
   ['레이어','layer.style','레이어 스타일 (효과)…',[],()=>openFxDlg(S.selF!=null?'f'+S.selF:S.layer)],
   ['레이어','folder.group','폴더로 묶기',['Ctrl+G'],()=>groupLayer()],
   ['레이어','folder.ungroup','폴더 해제',['Ctrl+Shift+G'],()=>{ const id=S.selF!=null?S.selF:L().folder; if(id!=null) ungroup(id); }],
@@ -3815,24 +3868,24 @@ async function exportPSD(){
   const pixLayer=(name,canvas,visible)=>{ const d=canvas.getContext('2d').getImageData(0,0,W,H).data; return {name,kind:'px',visible,blend:'norm',opacity:255,ch:rleChannels(d,W,H,[3,0,1,2])}; };
   const groupOpen=(name,visible,blend,opacity,open)=>({name,kind:'open',visible,blend,opacity,open});
   const groupEnd=()=>({name:'</Layer group>',kind:'end',visible:true,blend:'norm',opacity:255});
-  const addLayer=(l)=>{ // 레이어 하나 → 그룹 (안쪽: 셀 레이어들)
+  const addLayer=(l,clip)=>{ // 레이어 하나 → 그룹 (안쪽: 셀 레이어들). clip: 아래에 클리핑
     recs.push(groupEnd());
     let n=0; const cels=[]; l.cels.forEach((c,f)=>{ if(isCel(c)) cels.push({c,f,no:++n}); });
     const shown=resolve(l,S.cur);
     for(const k of cels){ const sp=span(l,k.f); cx.clearRect(0,0,W,H); cx.drawImage(layerOut(l,k.c,k.f),0,0);
       recs.push(pixLayer(`셀 ${String(k.no).padStart(2,'0')} · ${k.f+1}${sp>1?'-'+(k.f+sp):''}f`,cnv,k.c===shown)); }
-    recs.push(groupOpen(l.name,l.visible,PSD_BLEND[l.blend]||'norm',Math.round(l.opacity*255),false)); };
+    const g=groupOpen(l.name,l.visible,PSD_BLEND[l.blend]||'norm',Math.round(l.opacity*255),false); g.clip=!!clip; recs.push(g); };
   { const bgc=BG[S.canvasBg]||(/^#/.test(S.canvasBg)?S.canvasBg:'#000'); cx.fillStyle=bgc; cx.fillRect(0,0,W,H); recs.push(pixLayer('배경',cnv,true)); }
   for(let li=0;li<S.layers.length;){ const l=S.layers[li], F=l.folder!=null?getF(l.folder):null;
-    if(!F){ addLayer(l); li++; continue; }
+    if(!F){ addLayer(l,clipOn(li)); li++; continue; }
     let j=li; while(j+1<S.layers.length&&S.layers[j+1].folder===F.id) j++;
-    recs.push(groupEnd()); for(let k=li;k<=j;k++) addLayer(S.layers[k]); recs.push(groupOpen(F.name,F.visible,'pass',Math.round(F.opacity*255),true)); li=j+1; }
+    recs.push(groupEnd()); for(let k=li;k<=j;k++) addLayer(S.layers[k],clipOn(k)); recs.push(groupOpen(F.name,F.visible,'pass',Math.round(F.opacity*255),true)); li=j+1; }
   // 레이어 정보
   const li=new BW(); li.i16(recs.length); const chData=[];
   for(const r of recs){
     const px=r.kind==='px'; li.u32(0); li.u32(0); li.u32(px?H:0); li.u32(px?W:0);
     li.u16(4); [-1,0,1,2].forEach((id,i)=>{ li.i16(id); li.u32(px?2+r.ch[i].counts.length*2+r.ch[i].bytes.length:2); });
-    li.str('8BIM'); li.str(r.kind==='px'?r.blend:(r.blend==='pass'?'pass':r.blend)); li.u8(r.opacity); li.u8(0); li.u8((r.visible?0:2)|(px?0:0x18)); li.u8(0);
+    li.str('8BIM'); li.str(r.kind==='px'?r.blend:(r.blend==='pass'?'pass':r.blend)); li.u8(r.opacity); li.u8(r.clip?1:0); li.u8((r.visible?0:2)|(px?0:0x18)); li.u8(0);
     const ex=new BW(); ex.u32(0); ex.u32(0);
     const asc=r.name.replace(/[^\x20-\x7e]/g,'_').slice(0,255); ex.u8(asc.length); ex.str(asc); ex.pad(4);
     const uni=new BW(); uni.u32(r.name.length); for(const ch of r.name) for(let i=0;i<ch.length;i++) uni.u16(ch.charCodeAt(i)); uni.pad(4);
@@ -4160,7 +4213,7 @@ function desFx(list){ return (list||[]).filter(e=>FX[e.type]).map(e=>{ if(e.type
 function serialize(){
   return {app:'fx-flipbook',v:2,W:S.W,H:S.H,N:S.N,fps:S.fps,cur:S.cur,layer:S.layer,rA:S.rA,rB:S.rB,rFull:S.rFull,
     folders:S.folders.map(F=>({id:F.id,name:F.name,visible:F.visible,opacity:F.opacity,blend:F.blend,open:F.open,effects:F.effects.map(serFx)})),
-    layers:S.layers.map(l=>({name:l.name,visible:l.visible,alock:l.alock||undefined,opacity:l.opacity,blend:l.blend,folder:l.folder??undefined,effects:l.effects.map(serFx),
+    layers:S.layers.map(l=>({name:l.name,visible:l.visible,alock:l.alock||undefined,clip:l.clip||undefined,opacity:l.opacity,blend:l.blend,folder:l.folder??undefined,effects:l.effects.map(serFx),
       cels:l.cels.map(c=>isCel(c)?c.toDataURL('image/png'):c)}))};
 }
 async function deserialize(o){
@@ -4173,7 +4226,7 @@ async function deserialize(o){
   for(const d of o.layers){
     const l=newLayer(String(d.name||'레이어')); l.visible=d.visible!==false; l.opacity=+d.opacity>=0?+d.opacity:1;
     l.blend=['source-over','lighter','screen','multiply','overlay','color-dodge'].includes(d.blend)?d.blend:'source-over';
-    l.effects=desFx(d.effects); l.folder=fids.has(d.folder)?fids.get(d.folder):null; l.alock=!!d.alock;
+    l.effects=desFx(d.effects); l.folder=fids.has(d.folder)?fids.get(d.folder):null; l.alock=!!d.alock; l.clip=!!d.clip;
     fxChanged(l);
     l.cels=await Promise.all(Array.from({length:S.N},async(_,i)=>{ const c=(d.cels||[])[i]; if(c==='X') return 'X'; if(typeof c==='string'&&c.startsWith('data:image/')){ const img=await loadImg(c); const n=newCel(); n.getContext('2d').drawImage(img,0,0); return n; } return null; }));
     layers.push(l);
