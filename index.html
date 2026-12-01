@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.9.3">
+<meta name="app-version" content="1.9.4">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -1741,25 +1741,23 @@ function doUndo(from,to,quiet){
   if(e.t==='sel') to.push({t:'sel'});
   else if(e.t==='px'){ const x=e.c.getContext('2d'); to.push({t:'px',c:e.c,img:x.getImageData(0,0,S.W,S.H)}); x.putImageData(e.img,0,0); e.c._v++; }
   else if(e.t==='multi'){ to.push({t:'multi',items:e.items.map(it=>({c:it.c,img:it.c.getContext('2d').getImageData(0,0,S.W,S.H)}))}); e.items.forEach(it=>{ it.c.getContext('2d').putImageData(it.img,0,0); it.c._v++; }); }
-  else { if(e.t==='sz'){ to.push(szSnap()); S.W=e.W; S.H=e.H; resetBuffers(); S.zoom=0; } else to.push(snap()); S.layers=cloneLayers(e.layers); S.layers.forEach(fxChanged); S.folders=JSON.parse(JSON.stringify(e.folders||[])); S.folders.forEach(fxChanged); S.selF=e.selF??null; S.N=e.N; S.Nb=e.Nb??e.N; S.cur=Math.min(e.cur,S.N-1); S.layer=Math.min(e.layer,S.layers.length-1); }
+  else { if(e.t==='sz'){ to.push(szSnap()); S.W=e.W; S.H=e.H; resetBuffers(); S.zoom=0; } else to.push(snap()); S.layers=cloneLayers(e.layers); S.layers.forEach(fxChanged); S.folders=JSON.parse(JSON.stringify(e.folders||[])); S.folders.forEach(fxChanged); S.selF=e.selF??null; S.N=e.N; S.Nb=e.Nb|0; S.cur=Math.min(e.cur,S.N-1); S.layer=Math.min(e.layer,S.layers.length-1); }
   if(to.length) to[to.length-1].label=e.label;
   if(e.s){ if(to.length) to[to.length-1].s=cs; selRestore(e.s); }
   if(quiet) return; refreshAll(); if(e.t==='sz') applyZoom(); dirty();
 }
 const szSnap=()=>({...snap(),t:'sz',W:S.W,H:S.H});
 function structural(fn){ if(xf) xfCommit(); pushUndo(snap()); fn(); fitN(); clearSample(); refreshAll(); }
-/* 활성 프레임 수 = 사용자가 정한 길이(S.Nb: 새 프로젝트·프레임 추가/삽입/삭제·재생 구간 늘리기)와 실제 셀·키프레임이 끝나는 곳 중 큰 쪽.
+/* 활성 프레임 수 = 사용자가 정한 길이(S.Nb: 새 프로젝트·프레임 추가/삽입/삭제·재생 구간 늘리기, 모르면 0)와 실제 셀이 끝나는 곳 중 큰 쪽.
    셀 이동·길이 조절로 자동으로 늘어난 칸은 셀이 빠지거나 줄면 바로 다시 줄어듦 */
 function contentEnd(){
   let e=0;
   S.layers.forEach(l=>{ for(let i=Math.min(l.cels.length,S.N)-1;i>=0;i--){ const c=l.cels[i]; if(c==null) continue; e=Math.max(e,c==='X'?i:S.N); break; } });  // 마지막 셀이 끝까지 이어지면 끝까지
-  const fk=o=>(o.effects||[]).forEach(x=>{ if(x.k) for(const p in x.k) (x.k[p]||[]).forEach(q=>{ e=Math.max(e,(q.f|0)+1); }); });
-  S.layers.forEach(fk); S.folders.forEach(fk);
-  return e;
+  return e;  // 셀만 기준 (효과 키프레임은 셀 범위를 넘겨도 활성 범위를 늘리지 않음)
 }
 function fitN(){
-  if(!(S.Nb>=1)) S.Nb=S.N;
-  const n=Math.max(1,S.Nb,contentEnd(),S.rFull?0:S.rB+1); if(n>=S.N) return;
+  const ce=contentEnd(); if(!ce&&!(S.Nb>=1)) return;   // 정한 길이를 모르고 셀도 없으면 그대로
+  const n=Math.max(1,S.Nb|0,ce,S.rFull?0:S.rB+1); if(n>=S.N) return;
   S.layers.forEach(l=>{ if(l.cels.length>n) l.cels.length=n; }); S.N=n;
   S.cur=Math.min(S.cur,n-1); S.playIdx=Math.min(S.playIdx,n-1);
 }
@@ -2431,8 +2429,8 @@ function clearCel(){ const c=resolve(L(),S.cur); if(!c) return; const x=c.getCon
 /* 뒤에 프레임을 붙일 때 마지막 셀이 따라 늘어나지 않도록 경계에 'X'(빈 셀)를 둠 */
 function padLayer(o,newN){ const L0=o.cels.length; if(newN<=L0) return; let hold=false; for(let i=L0-1;i>=0;i--){ const c=o.cels[i]; if(c==='X') break; if(c){ hold=true; break; } } for(let i=L0;i<newN;i++) o.cels.push(i===L0&&hold?'X':null); }
 function addFrames(n){ S.N+=n; S.layers.forEach(l=>padLayer(l,S.N)); }
-function insFrame(){ structural(()=>{ S.layers.forEach(l=>l.cels.splice(S.cur+1,0,null)); S.N++; S.Nb=Math.min(S.N,(S.Nb||S.N-1)+1); S.cur++; }); }
-function delFrame(){ if(S.N<=1) return; structural(()=>{ S.layers.forEach(l=>l.cels.splice(S.cur,1)); S.N--; S.Nb=Math.min(S.Nb||S.N,S.N); S.cur=Math.min(S.cur,S.N-1); }); }
+function insFrame(){ structural(()=>{ S.layers.forEach(l=>l.cels.splice(S.cur+1,0,null)); S.N++; S.Nb=Math.min(S.N,(S.Nb|0)+1); S.cur++; }); }
+function delFrame(){ if(S.N<=1) return; structural(()=>{ S.layers.forEach(l=>l.cels.splice(S.cur,1)); S.N--; S.Nb=Math.min(S.Nb|0,S.N); S.cur=Math.min(S.cur,S.N-1); }); }
 /* 레이어 */
 function addLayer(){ structural(()=>{ let at=S.layer+1, fo=L()?L().folder:null; const n=newLayer(), cur=L();
   let over=S.folders.filter(E=>cur&&E.at===cur.id&&fEmpty(E));  // 지금 레이어 바로 위 빈 폴더는 새 레이어 위에 그대로
@@ -4449,7 +4447,7 @@ const serFx=e=>({type:e.type,on:e.on,v:e.v,k:e.k&&Object.keys(e.k).length?e.k:un
 const BLENDS=['source-over','lighter','screen','multiply','overlay','color-dodge'];
 function desFx(list){ return (list||[]).filter(e=>FX[e.type]).map(e=>{ if(e.type==='gradientMap'&&e.v&&e.v.c1&&!e.v.grad) e.v.grad={stops:[{p:0,c:e.v.c1},{p:.5,c:e.v.c2},{p:1,c:e.v.c3}]}; const n=newFx(e.type); n.on=e.on!==false; n.open=false; Object.keys(n.v).forEach(k=>{ if(e.v&&k in e.v) n.v[k]=e.v[k]; }); if(e.k){ n.k={}; for(const p in e.k) if(p in n.v&&Array.isArray(e.k[p])) n.k[p]=e.k[p]; } return n; }); }
 function serialize(){
-  return {app:'fx-flipbook',v:2,W:S.W,H:S.H,N:S.N,Nb:S.Nb,fps:S.fps,cur:S.cur,layer:S.layer,rA:S.rA,rB:S.rB,rFull:S.rFull,
+  return {app:'fx-flipbook',v:2,W:S.W,H:S.H,N:S.N,Nset:S.Nb|0,fps:S.fps,cur:S.cur,layer:S.layer,rA:S.rA,rB:S.rB,rFull:S.rFull,
     folders:S.folders.map(F=>({id:F.id,name:F.name,visible:F.visible,opacity:F.opacity,blend:F.blend,open:F.open,effects:F.effects.map(serFx),gap:fEmpty(F)?fGap(F):undefined})),
     layers:S.layers.map(l=>({name:l.name,visible:l.visible,alock:l.alock||undefined,clip:l.clip||undefined,opacity:l.opacity,blend:l.blend,folder:l.folder??undefined,effects:l.effects.map(serFx),
       cels:l.cels.map(c=>isCel(c)?c.toDataURL('image/png'):c)}))};
@@ -4472,7 +4470,7 @@ async function deserialize(o){
   S.rFull=o.rFull!==false; S.rA=o.rA|0; S.rB=o.rB==null?S.N-1:o.rB|0;
   folders.forEach(F=>{ if(F._gap==null) return; const k=Math.max(0,Math.min(F._gap,layers.length)); F.at=k>0?layers[k-1].id:null; F.ai=k; delete F._gap; });  // 빈 폴더 자리
   S.layers=layers; S.folders=folders; S.selF=null; S.cur=Math.min(o.cur|0,S.N-1); S.layer=Math.min(Math.max(0,o.layer|0),S.layers.length-1);
-  S.Nb=o.Nb>=1?Math.min(o.Nb|0,S.N):(contentEnd()||S.N); fitN();  // 예전 파일: 저장된 길이 대신 실제 셀이 끝나는 곳까지
+  S.Nb=o.Nset>=1?Math.min(o.Nset|0,S.N):0; fitN();  // 정한 길이가 없는 파일(1.9.2 이하): 실제 셀이 끝나는 곳까지
   if(o.fps){ $('fps').value=o.fps; $('fps').dispatchEvent(new Event('input')); }
   undo.length=0; redo.length=0; S.isSample=false; $('sampleNote').hidden=true; S.zoom=0; hideStart(); applyZoom(); refreshAll();
 }
