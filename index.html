@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.8.1">
+<meta name="app-version" content="1.8.2">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -461,6 +461,12 @@ details.card>summary .right{margin-left:auto;letter-spacing:0;font-weight:400}
 .tl>.corner,.tl>.rl,.tl>.lh,.tl>.kh{grid-column-start:1}
 .tl .fh.ext{color:#6a6a6a;background-color:#262626}
 .tl>.cellx{border-right:0;cursor:default}
+#layerDropMark{position:fixed;z-index:60;height:2px;background:#e8e8e8;border-radius:1px;pointer-events:none;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+#layerDropMark::before{content:'';position:absolute;left:-3px;top:-3px;width:8px;height:8px;border-radius:50%;background:#e8e8e8}
+#layerDragGhost{position:fixed;z-index:61;pointer-events:none;padding:3px 8px;border-radius:4px;background:rgba(40,40,44,.92);border:1px solid rgba(255,255,255,.2);color:#f2f2f4;font-size:12px;white-space:nowrap}
+.ldinto{outline:2px solid #e8e8e8!important;outline-offset:-2px;background:rgba(255,255,255,.1)!important}
+.ldsrc{opacity:.45}
+body.lddrag,body.lddrag *{cursor:grabbing!important}
 #dropMark{position:fixed;z-index:50;pointer-events:none;border:2px dashed #ddd;border-radius:3px;background:rgba(255,255,255,.06)}
 .tl.narrow .cb canvas,.tl.narrow .cb span{display:none}
 .tl.narrow .cb{left:1px;padding:0;border-radius:2px}
@@ -1985,6 +1991,7 @@ function buildTimeline(){
     { const c=document.createElement('button'); c.className='kcar'+(l.effects.length?'':' none'); c.textContent=l.tlOpen?'▾':'▸'; c.title=l.effects.length?'효과 · 키프레임 펼치기/접기':'효과 없음'; c.setAttribute('aria-label',c.title); c.setAttribute('aria-expanded',!!l.tlOpen); c.disabled=!l.effects.length;
       if(hasK&&!l.tlOpen) c.classList.add('haskey'); c.onclick=ev=>{ ev.stopPropagation(); l.tlOpen=!l.tlOpen; buildTimeline(); }; c.ondblclick=ev=>ev.stopPropagation(); hd.prepend(c); }
     hd.onclick=ev=>{ if(ev.altKey&&!ev.target.closest('button')){ altClip(ev,li,hd); return; } selectLayer(li); };
+    hd.dataset.li=li; hd.addEventListener('pointerdown',e=>layerDragStart(e,hd,li,g,'.lh[data-li],.lh[data-fid]'));
     g.append(hd);
     let n=0; const keyNum=[]; l.cels.forEach((c,i)=>{ if(isCel(c)) keyNum[i]=++n; });
     for(let f=0;f<S.N;f++){
@@ -2041,7 +2048,8 @@ function tlFolderRow(g,F){
     if(!F.tlOpen&&F.effects.some(e=>e.k&&Object.keys(e.k).length)) c.classList.add('haskey'); c.onclick=ev=>{ ev.stopPropagation(); F.tlOpen=!F.tlOpen; buildTimeline(); }; c.ondblclick=ev=>ev.stopPropagation(); hd.append(c); }
   hd.onclick=()=>selectFolder(F.id); hd.ondblclick=()=>openFxDlg(ref);
   hd.oncontextmenu=ev=>{ ev.preventDefault(); openFolderCtx(F.id,ev.clientX,ev.clientY); };
-  hd.title='폴더 · 더블클릭: 폴더 효과';
+  hd.title='폴더 · 더블클릭: 폴더 효과 · 드래그해서 순서 바꾸기';
+  hd.dataset.fid=F.id; hd.addEventListener('pointerdown',e=>layerDragStart(e,hd,ref,g,'.lh[data-li],.lh[data-fid]'));
   const fc=document.createElement('div'); fc.className='fcell'+(S.selF===F.id?' srow':''); fc.style.gridColumn=`2 / span ${S.N}`; fc.onclick=()=>selectFolder(F.id);
   g.append(hd,fc);
   if(F.tlOpen&&F.effects.length) buildFxRows(g,F,ref);
@@ -2414,6 +2422,86 @@ function dupFolder(id){ structural(()=>{ const F=getF(id), [a,b]=fRange(id), N2=
   S.layers.splice(b+1,0,...cp); S.layer=b+cp.length; S.selF=N2.id; }); }
 function moveToFolder(li,id){ structural(()=>{ const l=S.layers[li]; S.layers.splice(li,1); l.folder=id; const b=fRange(id)[1]; S.layers.splice(b+1,0,l); S.layer=b+1; S.selF=null; getF(id).open=true; }); }
 function unFolder(li){ structural(()=>{ const l=S.layers[li], id=l.folder; S.layers.splice(li,1); l.folder=null; const b=fRange(id)[1], at=b<0?li:b+1; S.layers.splice(at,0,l); S.layer=at; S.selF=null; }); }
+/* ---- 레이어 · 폴더 드래그 (포토샵식) ----
+   레이어: 폴더 행 가운데·아래 → 폴더 맨 위로 들어감, 폴더 행 위쪽 → 폴더 바로 위(밖),
+   레이어 사이 → 그 자리(그 레이어와 같은 폴더), 폴더의 맨 아래 레이어 아래쪽 끝 → 폴더 밖 아래.
+   폴더: 다른 레이어·폴더 묶음 사이로만 (폴더 안에 폴더는 없음). 터치는 길게 눌러서 시작. */
+let layerDragging=false;
+function ldRows(box,sel){ const v=(box.closest('#tlScroll')||box).getBoundingClientRect();  // 스크롤 영역에 보이는 행만
+  return [...box.querySelectorAll(sel)].filter(r=>{ if(!r.getClientRects().length) return false; const c=r.getBoundingClientRect(); return c.bottom>v.top+2&&c.top<v.bottom-2; }); }
+function ldRef(r){ return r.dataset.fid!=null?'f'+r.dataset.fid:+r.dataset.li; }
+// 포인터 y로 드롭 자리 계산 → {at(배열 삽입 위치), fo(폴더), row(표시 기준 행), mode:'above'|'below'|'into', indent}
+function ldTarget(src,rows,y){
+  if(!rows.length) return null;
+  let k=rows.findIndex(r=>y<r.getBoundingClientRect().bottom); if(k<0) k=rows.length-1;
+  const row=rows[k], rc=row.getBoundingClientRect(), fr=Math.max(0,Math.min(1,(y-rc.top)/Math.max(1,rc.height))), ref=ldRef(row);
+  if(typeof src==='string'){  // 폴더 이동: 묶음 단위로
+    const tf=typeof ref==='string'?+ref.slice(1):S.layers[ref].folder;
+    let top, bot;  // 묶음의 위·아래 배열 인덱스, 표시 첫 행·끝 행
+    if(tf!=null){ [bot,top]=fRange(tf); } else { top=bot=ref; }
+    const uRows=rows.filter(r=>{ const x=ldRef(r); return typeof x==='string'?+x.slice(1)===tf:(tf!=null?S.layers[x].folder===tf:x===ref); });
+    const r0=uRows[0].getBoundingClientRect(), r1=uRows[uRows.length-1].getBoundingClientRect(), up=y<(r0.top+r1.bottom)/2;
+    return up?{at:top+1,fo:null,row:uRows[0],mode:'above',indent:false}:{at:bot,fo:null,row:uRows[uRows.length-1],mode:'below',indent:false};
+  }
+  if(typeof ref==='string'){  // 폴더 행 위
+    const id=+ref.slice(1), F=getF(id), [a,b]=fRange(id);
+    if(fr<.3) return {at:b+1,fo:null,row,mode:'above',indent:false};
+    if(!F.open&&fr>.7) return {at:a,fo:null,row,mode:'below',indent:false};
+    return {at:b+1,fo:id,row,mode:'into',indent:false};
+  }
+  const l=S.layers[ref];
+  if(fr<.5) return {at:ref+1,fo:l.folder,row,mode:'above',indent:l.folder!=null};
+  if(l.folder!=null&&fRange(l.folder)[0]===ref&&fr>.7) return {at:ref,fo:null,row,mode:'below',indent:false};  // 폴더 맨 아래 → 밖으로
+  return {at:ref,fo:l.folder,row,mode:'below',indent:l.folder!=null};
+}
+function ldApply(src,t){
+  if(!t) return;
+  if(typeof src==='string'){
+    const id=+src.slice(1), [a,b]=fRange(id), n=b-a+1; let at=t.at;
+    if(at>=a&&at<=b+1) return;  // 제자리
+    structural(()=>{ const cur=L(), blk=S.layers.splice(a,n); if(at>a) at-=n; S.layers.splice(at,0,...blk); S.layer=S.layers.indexOf(cur); S.selF=id; });
+    return;
+  }
+  const l=S.layers[src]; let at=t.at;
+  if((at===src||at===src+1)&&t.fo===l.folder) return;  // 제자리
+  if(t.fo!=null&&t.fo===l.folder&&S.layers.filter(x=>x.folder===t.fo).length===1) return;
+  structural(()=>{ S.layers.splice(src,1); if(at>src) at--; l.folder=t.fo; S.layers.splice(at,0,l); S.layer=at; S.selF=null; if(t.fo!=null) getF(t.fo).open=true; });
+}
+function ldMark(t,box){
+  let m=$('layerDropMark'); if(!m){ m=document.createElement('div'); m.id='layerDropMark'; document.body.append(m); }
+  document.querySelectorAll('.ldinto').forEach(x=>x.classList.remove('ldinto'));
+  if(!t){ m.hidden=true; return; }
+  if(t.mode==='into'){ m.hidden=true; t.row.classList.add('ldinto'); return; }
+  const rc=t.row.getBoundingClientRect(), tlv=box.closest('#tlScroll'), bx=(tlv||box).getBoundingClientRect(), ind=t.indent?16:0, left=Math.max(rc.left,bx.left);
+  m.hidden=false; m.style.left=(left+ind)+'px'; m.style.width=Math.max(20,(tlv?bx.right:Math.min(rc.right,bx.right))-left-ind)+'px';
+  m.style.top=((t.mode==='above'?rc.top:rc.bottom)-1)+'px';
+}
+function layerDragStart(e,row,src,box,sel){
+  if(e.button!==0||e.altKey||e.target.closest('button,input,.durh')) return;
+  const x0=e.clientX, y0=e.clientY, touch=e.pointerType==='touch';
+  let on=false, t=null, timer=0, ghost=null;
+  const begin=()=>{ on=true; layerDragging=true; document.body.classList.add('lddrag'); row.classList.add('ldsrc');
+    ghost=document.createElement('div'); ghost.id='layerDragGhost'; ghost.textContent=(typeof src==='string'?getF(+src.slice(1)):S.layers[src]).name; document.body.append(ghost); };
+  if(touch) timer=setTimeout(()=>{ timer=0; begin(); try{ navigator.vibrate&&navigator.vibrate(10); }catch(_){} },350);
+  const tm=ev=>{ if(on) ev.preventDefault(); };
+  const mv=ev=>{
+    if(!on){ const d=Math.hypot(ev.clientX-x0,ev.clientY-y0); if(touch){ if(d>8){ clearTimeout(timer); end(); } return; } if(d<5) return; begin(); }
+    ev.preventDefault();
+    ghost.style.left=(ev.clientX+12)+'px'; ghost.style.top=(ev.clientY+8)+'px';
+    // 가장자리 자동 스크롤
+    const sc=box.closest('#tlScroll')||box, br=sc.getBoundingClientRect();
+    if(ev.clientY<br.top+10) sc.scrollTop-=6; else if(ev.clientY>br.bottom-10) sc.scrollTop+=6;
+    t=ldTarget(src,ldRows(box,sel),ev.clientY); ldMark(t,box);
+  };
+  const end=()=>{ clearTimeout(timer); removeEventListener('pointermove',mv,true); removeEventListener('pointerup',up,true); removeEventListener('pointercancel',cancel,true); removeEventListener('touchmove',tm,{capture:true}); removeEventListener('keydown',key,true);
+    row.classList.remove('ldsrc'); document.body.classList.remove('lddrag'); if(ghost) ghost.remove(); ldMark(null,box); };
+  const up=()=>{ const was=on; end(); if(!was) return;
+    const eat=ev=>{ ev.stopPropagation(); ev.preventDefault(); }; addEventListener('click',eat,true); setTimeout(()=>{ removeEventListener('click',eat,true); layerDragging=false; },0);
+    ldApply(src,t); };
+  const cancel=()=>{ end(); layerDragging=false; };
+  const key=ev=>{ if(ev.key==='Escape'&&on){ ev.preventDefault(); ev.stopPropagation(); t=null; ldMark(null,box); on=false; end(); const eat=e2=>{ e2.stopPropagation(); e2.preventDefault(); }; addEventListener('click',eat,true); setTimeout(()=>{ removeEventListener('click',eat,true); layerDragging=false; },300); } };
+  addEventListener('pointermove',mv,true); addEventListener('pointerup',up,true); addEventListener('pointercancel',cancel,true); addEventListener('touchmove',tm,{capture:true,passive:false}); addEventListener('keydown',key,true);
+}
 const on=(id,fn)=>$(id).addEventListener('click',fn);
 on('cNew',newCelHere); on('cNext',newCelNext); on('cDup',dupCel); on('cBlank',blankCel); on('cHold',holdCel); on('cClear',clearCel);
 on('fIns',insFrame); on('fAdd',()=>structural(()=>addFrames(1))); on('fDel',delFrame);
@@ -2704,6 +2792,7 @@ function buildLayerList(){
     row.onclick=ev=>{ if(ev.altKey&&!ev.target.closest('button')){ altClip(ev,li,row); return; } if(!isSelRef(li)) selectLayer(li); };
     row.ondblclick=ev=>{ if(ev.target.closest('.eye,input')) return; if(ev.target.closest('.ll-nm')) renameLayer(li); else openFxDlg(li); };
     row.oncontextmenu=ev=>{ ev.preventDefault(); openCtx(li,ev.clientX,ev.clientY); };
+    row.addEventListener('pointerdown',e=>layerDragStart(e,row,li,box,'.ll-row[data-li],.ll-row[data-fid]'));
     const grp=document.createElement('div'); grp.className='ll-grp'+(LF?' in':''); grp.append(row);
     llSubs(grp,l,li);
     box.append(grp);
@@ -2741,6 +2830,7 @@ function llFolderRow(box,F){
   row.onclick=()=>{ if(S.selF!==F.id) selectFolder(F.id); };
   row.ondblclick=ev=>{ if(ev.target.closest('.eye,input,.ll-caret')) return; if(ev.target.closest('.ll-nm')) renameFolder(F.id); else openFxDlg(ref); };
   row.oncontextmenu=ev=>{ ev.preventDefault(); openFolderCtx(F.id,ev.clientX,ev.clientY); };
+  row.addEventListener('pointerdown',e=>layerDragStart(e,row,ref,box,'.ll-row[data-li],.ll-row[data-fid]'));
   grp.append(row); llSubs(grp,F,ref); box.append(grp);
 }
 function updateLayerThumbs(){
