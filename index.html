@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.8.3">
+<meta name="app-version" content="1.8.4">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -2982,7 +2982,7 @@ function buildOptBar(){
     sep(); const pp=el(`<input type="checkbox" ${S.brush.pp?'checked':''}> 픽셀 퍼펙트`); pp.classList.add('chk','ob-pp'); pp.title='1px 선의 L자 계단 모서리를 자동으로 정리'; pp.querySelector('input').onchange=e=>{ $('pperfect').checked=e.target.checked; $('pperfect').dispatchEvent(new Event('change')); };
     const pc=el(`<input type="checkbox" ${$('pressure').checked?'checked':''}> 펜 압력`); pc.classList.add('chk'); pc.querySelector('input').onchange=e=>{ $('pressure').checked=e.target.checked; $('pressure').dispatchEvent(new Event('change')); };
     symOpt(ob,el,sep);
-    if(t==='eraser'){ sep(); const h=document.createElement('p'); h.className='hint'; h.textContent='브러시와 같은 모양 · 크기로 픽셀 단위로 지워요 · Shift+클릭: 직선'; ob.append(h); }
+    if(t==='eraser'){ sep(); const h=document.createElement('p'); h.className='hint'; h.textContent='브러시와 같은 모양으로 픽셀 단위로 지워요 · 크기 · 불투명도는 지우개 값을 따로 기억해요 · Shift+클릭: 직선'; ob.append(h); }
   } else if(t==='shape'){
     const d=document.createElement('div'); d.className='ob-seg'; [['line','선'],['rect','사각형'],['circle','원형'],['ellipse','타원']].forEach(([k,n])=>{ const b=document.createElement('button'); b.textContent=n; b.className=SHP.kind===k?'on':''; b.onclick=()=>{ SHP.kind=k; saveSHP(); buildOptBar(); }; d.append(b); }); ob.append(d);
     if(SHP.kind!=='line'){ const f=el(`<input type="checkbox" ${SHP.fill?'checked':''}> 채우기`); f.classList.add('chk'); f.querySelector('input').onchange=e=>{ SHP.fill=e.target.checked; saveSHP(); buildOptBar(); }; }
@@ -3264,7 +3264,18 @@ document.addEventListener('pointerdown',e=>{ if(!$('bgMenu').hidden&&!e.target.c
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!$('bgMenu').hidden) bgMenu(false); });
 try{ const o=JSON.parse(localStorage.getItem('emberpix-bg')||'null'); if(o){ if(o.c) $('bgCustom').value=o.c; setCanvasBg(o.v||'dark'); } else setCanvasBg('dark'); }catch(_){ setCanvasBg('dark'); }
 $('previewBg').onchange=e=>{ S.previewBg=e.target.value; setBg($('previewWrap'),e.target.value); if(!S.playing) drawPreview(S.cur); };
-function setTool(t){ if(t==='smudge') t='brush'; if(xf&&t!=='move') xfCommit(); S.tool=t; document.querySelectorAll('.tool[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===t)); view.style.cursor=t==='picker'?'copy':t==='move'?'move':'crosshair'; $('lassoMenu').hidden=true; syncNavCursor(); buildOptBar(); }
+/* 도구별 브러시 설정: 포토샵처럼 브러시·지우개·문지르기가 크기·불투명도·경도를 각자 기억 (도형은 브러시 값을 씀) */
+var TBS_KEY='emberpix-toolbrush', TBS={}, tbsCur=null, tbsLoading=false;
+try{ TBS=JSON.parse(localStorage.getItem(TBS_KEY)||'{}')||{}; }catch(_){ TBS={}; }
+function toolSlot(t){ return t==='eraser'?'eraser':t==='smudge'?'smudge':(t==='brush'||t==='shape')?'brush':null; }
+function tbsGrab(){ return {size:S.brush.size,opacity:S.brush.opacity,hardness:S.brush.hardness}; }
+function tbsSave(){ clearTimeout(tbsSave.t); tbsSave.t=setTimeout(()=>{ try{ localStorage.setItem(TBS_KEY,JSON.stringify(TBS)); }catch(_){} },300); }
+function tbsUse(slot){ if(!slot||slot===tbsCur) return; if(tbsCur) TBS[tbsCur]=tbsGrab(); tbsCur=slot; const v=TBS[slot];
+  if(v){ tbsLoading=true; [['size','size',1],['opacity','opacity',100],['hardness','hardness',100]].forEach(([id,k,m])=>{ if(v[k]!=null&&$(id)){ $(id).value=Math.round(v[k]*m); $(id).dispatchEvent(new Event('input')); } }); tbsLoading=false; }
+  else TBS[slot]=tbsGrab(); tbsSave(); }
+['size','opacity','hardness'].forEach(id=>$(id)&&$(id).addEventListener('input',()=>{ if(tbsCur&&!tbsLoading){ TBS[tbsCur]=tbsGrab(); tbsSave(); } }));
+function setTool(t){ if(t==='smudge') t='brush'; if(xf&&t!=='move') xfCommit(); S.tool=t; document.querySelectorAll('.tool[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===t)); view.style.cursor=t==='picker'?'copy':t==='move'?'move':'crosshair'; $('lassoMenu').hidden=true; syncNavCursor(); tbsUse(toolSlot(t)); buildOptBar(); }
+tbsUse(toolSlot(S.tool)||'brush');
 document.querySelectorAll('.tool[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
 /* 라쏘 종류 메뉴 (길게 누르기 / 우클릭) */
 S.lassoKind='select';
