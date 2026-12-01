@@ -1,5 +1,5 @@
 <title>DotFLIP</title>
-<meta name="app-version" content="1.8.3">
+<meta name="app-version" content="1.8.4">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -1606,7 +1606,7 @@ const gBufs=new Map();
 /* 클리핑 마스크 (포토샵식): l.clip인 레이어는 바로 아래 레이어(베이스)의 불투명한 곳에만 보여요.
    여러 장 연속 클리핑 가능, 폴더 안에서는 같은 폴더 레이어끼리만, 폴더 밖 레이어는 바로 아래 폴더 전체를 베이스로 써요.
    베이스의 불투명도·혼합 모드는 클리핑 그룹 전체에 적용 (포토샵과 같음) */
-function canClip(li){ const l=S.layers[li]; return !!l&&li>0&&(l.folder==null||S.layers[li-1].folder===l.folder); }
+function canClip(li){ const l=S.layers[li]; return !!l&&li>0&&(l.folder==null?!emptiesAt(li).length:S.layers[li-1].folder===l.folder); }  // 바로 아래가 빈 폴더면 클리핑 안 됨
 function clipOn(li){ const l=S.layers[li]; return !!(l&&l.clip)&&canClip(li); }
 const cBufs=[];
 function cBuf(k){ let c=cBufs[k]; if(!c||c.width!==S.W||c.height!==S.H){ c=mk(S.W,S.H); cBufs[k]=c; } return c; }
@@ -1933,6 +1933,7 @@ view.addEventListener('pointerdown',e=>{
   if(S.tool==='marquee'){ startMarquee(e,pt); return; }
   if(S.tool==='picker'||(e.altKey&&S.tool!=='lasso'&&S.tool!=='move')){ pick(pt); return; }
   if(S.tool==='lasso'){ startLasso(e,pt); return; }
+  if(S.selF!=null&&getF(S.selF)&&fEmpty(getF(S.selF))){ toast('빈 폴더예요. 레이어를 선택하거나 새 레이어를 추가하세요'); return; }
   if(S.tool==='fill'){ doFill(pt,null); return; }
   if(S.tool==='gfill'){ startGFill(e,pt); return; }
   if(S.tool==='smudge'){ startSmudge(e,pt); return; }
@@ -1990,7 +1991,9 @@ function buildTimeline(){
   const rt=document.createElement('div'); rt.className='rt'; rt.style.gridColumn=`2 / span ${S.N+EXT}`; rt.title='드래그해서 재생 구간 조절 (더블클릭: 전체)';
   rt.innerHTML='<div class="bar"><div class="hd a"></div><div class="hd b"></div></div>'; g.append(rt); bindRange2(rt);
   paintRange(rt);
+  const EM=emptyMap();
   for(let li=S.layers.length-1;li>=0;li--){
+    (EM.get(li+1)||[]).forEach(E=>tlFolderRow(g,E));  // 빈 폴더
     const l=S.layers[li], LF=l.folder!=null?getF(l.folder):null;
     if(LF){ if(li===S.layers.length-1||S.layers[li+1].folder!==LF.id) tlFolderRow(g,LF); if(!LF.open) continue; }
     const tClip=clipOn(li), hd=document.createElement('div'); hd.className='lh'+(li===S.layer&&S.selF==null?' sel':'')+(LF?' in':'')+(tClip?' clip':'')+(!tClip&&clipOn(li+1)&&S.layers[li+1].folder===l.folder?' cbase':'');
@@ -2030,6 +2033,7 @@ function buildTimeline(){
     if(EXT){ const x=document.createElement('div'); x.className='cellx'; x.dataset.li=li; x.style.gridColumn=`span ${EXT}`; x.title='여기로 셀을 옮기면 프레임이 자동으로 늘어나요'; g.append(x); }
     if(l.tlOpen&&l.effects.length) buildFxRows(g,l,li);
   }
+  (EM.get(0)||[]).forEach(E=>tlFolderRow(g,E));
   g.append(PLAYHEAD); placePlayhead(S.playing?S.playIdx:S.cur);
   paintCelSel(true); updateCounts(); syncLen(); buildLayerList();
 }
@@ -2368,7 +2372,10 @@ function addFrames(n){ S.N+=n; S.layers.forEach(l=>padLayer(l,S.N)); }
 function insFrame(){ structural(()=>{ S.layers.forEach(l=>l.cels.splice(S.cur+1,0,null)); S.N++; S.cur++; }); }
 function delFrame(){ if(S.N<=1) return; structural(()=>{ S.layers.forEach(l=>l.cels.splice(S.cur,1)); S.N--; S.cur=Math.min(S.cur,S.N-1); }); }
 /* 레이어 */
-function addLayer(){ structural(()=>{ let at=S.layer+1, fo=L()?L().folder:null; if(S.selF!=null){ at=fRange(S.selF)[1]+1; fo=S.selF; } const n=newLayer(); n.folder=fo; S.layers.splice(at,0,n); S.layer=at; S.selF=null; }); }
+function addLayer(){ structural(()=>{ let at=S.layer+1, fo=L()?L().folder:null; const n=newLayer(), cur=L();
+  let over=S.folders.filter(E=>cur&&E.at===cur.id&&fEmpty(E));  // 지금 레이어 바로 위 빈 폴더는 새 레이어 위에 그대로
+  if(S.selF!=null){ at=fRange(S.selF)[1]+1; fo=S.selF; over=emptiesOver(getF(S.selF)); }
+  n.folder=fo; S.layers.splice(at,0,n); over.forEach(E=>E.at=n.id); S.layer=at; S.selF=null; }); }
 /* 클리핑 마스크 만들기 / 해제 (Ctrl+Alt+G). 해제하면 그 위로 이어진 클리핑 레이어도 함께 풀려요 (포토샵과 같음) */
 function toggleClip(li){
   const l=S.layers[li]; if(!l) return;
@@ -2389,15 +2396,16 @@ function clipMark(){ const s=document.createElement('span'); s.className='clipar
 addEventListener('keydown',e=>{ if(e.key==='Alt') document.body.classList.add('altk'); });
 addEventListener('keyup',e=>{ if(e.key==='Alt') document.body.classList.remove('altk'); });
 addEventListener('blur',()=>document.body.classList.remove('altk'));
-function dupLayer(){ if(S.selF!=null) return dupFolder(S.selF); structural(()=>{ const s=L(); const l=newLayer(s.name+' 복사'); Object.assign(l,{visible:s.visible,opacity:s.opacity,blend:s.blend,clip:!!s.clip,folder:s.folder,effects:JSON.parse(JSON.stringify(s.effects))}); l.cels=s.cels.map(c=>{ if(!isCel(c)) return c; const n=newCel(); n.getContext('2d').drawImage(c,0,0); return n; }); fxChanged(l); S.layers.splice(S.layer+1,0,l); S.layer++; }); }
-function delLayer(){ if(S.selF!=null) return delFolder(S.selF); if(S.layers.length<=1) return; structural(()=>{ S.layers.splice(S.layer,1); S.layer=Math.max(0,S.layer-1); }); }
+function dupLayer(){ if(S.selF!=null) return dupFolder(S.selF); structural(()=>{ const s=L(); const l=newLayer(s.name+' 복사'); Object.assign(l,{visible:s.visible,opacity:s.opacity,blend:s.blend,clip:!!s.clip,folder:s.folder,effects:JSON.parse(JSON.stringify(s.effects))}); l.cels=s.cels.map(c=>{ if(!isCel(c)) return c; const n=newCel(); n.getContext('2d').drawImage(c,0,0); return n; }); fxChanged(l); S.folders.forEach(E=>{ if(E.at===s.id&&fEmpty(E)) E.at=l.id; }); S.layers.splice(S.layer+1,0,l); S.layer++; }); }
+function delLayer(){ if(S.selF!=null) return delFolder(S.selF); if(S.layers.length<=1) return; structural(()=>{ keepEmpties([L()]); S.layers.splice(S.layer,1); S.layer=Math.max(0,S.layer-1); }); }
 function moveLayer(d){
   if(S.selF!=null) return moveFolder(S.selF,d);
   const i=S.layer, l=L(), n=S.layers[i+d];
-  if(l.folder!=null&&(!n||n.folder!==l.folder)){ structural(()=>{ l.folder=null; }); return; }  // 폴더 경계: 밖으로 나감
+  if(l.folder==null){ const E=emptiesAt(d>0?i+1:i); if(E.length){ const F=d>0?E[E.length-1]:E[0]; structural(()=>{ l.folder=F.id; F.open=true; }); return; } }  // 바로 옆 빈 폴더 안으로
+  if(l.folder!=null&&(!n||n.folder!==l.folder)){ structural(()=>{ const of=l.folder, last=S.layers.filter(x=>x.folder===of).length===1; l.folder=null; if(last&&d<0) getF(of).at=l.id; }); return; }  // 폴더 경계: 밖으로 나감 (마지막 레이어면 빈 폴더가 남음)
   if(!n) return;
   if(l.folder==null&&n.folder!=null){ structural(()=>{ l.folder=n.folder; getF(n.folder).open=true; }); return; }  // 폴더 안으로 들어감
-  structural(()=>{ const a=S.layers; [a[i],a[i+d]]=[a[i+d],a[i]]; S.layer=i+d; });
+  structural(()=>{ const a=S.layers, hi=Math.max(i,i+d), up=a[hi]; [a[i],a[i+d]]=[a[i+d],a[i]]; S.layer=i+d; S.folders.forEach(F=>{ if(F.at===up.id) F.at=a[hi].id; }); });
 }
 /* ---- 폴더 ---- */
 let folderSeq=1;
@@ -2407,21 +2415,38 @@ const curT=()=>(S.selF!=null&&getF(S.selF))||L()||{name:''};
 const isSelRef=r=>typeof r==='string'?S.selF===+r.slice(1):(S.selF==null&&r===S.layer);
 const escH=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function newFolder(name){ return {id:folderSeq++, name:name||('폴더 '+(S.folders.length+1)), visible:true, opacity:1, blend:'source-over', effects:[], fxSig:'', fxAnim:false, open:true, tlOpen:false}; }
-function fRange(id){ let a=-1,b=-1; S.layers.forEach((l,i)=>{ if(l.folder===id){ if(a<0) a=i; b=i; } }); return [a,b]; }
+function fRange(id){ let a=-1,b=-1; S.layers.forEach((l,i)=>{ if(l.folder===id){ if(a<0) a=i; b=i; } }); if(a<0){ const F=getF(id); if(F){ const k=fGap(F); return [k,k-1]; } } return [a,b]; }
+/* 빈 폴더 (포토샵처럼 레이어를 다 빼거나 지워도 남아요): 레이어 배열의 틈 k(k-1번과 k번 레이어 사이)에 놓여요.
+   F.at = 바로 아래 레이어 id (null=맨 아래), F.ai = 그 틈 번호 (아래 레이어가 지워졌을 때 예비). 빈 폴더는 fRange가 [k,k-1]
+   같은 틈에 빈 폴더가 여럿이면 S.folders 뒤쪽이 위에 보여요 */
+const fEmpty=F=>!S.layers.some(l=>l.folder===F.id);
+function fGap(F){ let k; if(F.at==null) k=0; else { const i=S.layers.findIndex(l=>l.id===F.at); k=i>=0?i+1:Math.max(0,Math.min(F.ai|0,S.layers.length)); }
+  if(k>0&&k<S.layers.length){ const f=S.layers[k-1].folder; if(f!=null&&S.layers[k].folder===f) while(k<S.layers.length&&S.layers[k].folder===f) k++; }  // 다른 폴더 안쪽이면 그 폴더 위로
+  return k; }
+function emptyMap(){ const m=new Map(); S.folders.forEach(F=>{ if(!fEmpty(F)) return; const k=fGap(F); if(!m.has(k)) m.set(k,[]); m.get(k).unshift(F); }); return m; }  // 틈 → 빈 폴더 (위에 보이는 것부터)
+const emptiesAt=k=>emptyMap().get(k)||[];
+// 옮기거나 지울 레이어에 붙어 있던 빈 폴더는 그 아래 남는 레이어로 옮겨 붙여서 제자리에 남게
+function keepEmpties(moved){ const ids=new Set(moved.map(l=>l.id)); S.folders.forEach(F=>{ if(F.at==null||!ids.has(F.at)||!fEmpty(F)) return; let i=S.layers.findIndex(l=>l.id===F.at); while(i>=0&&ids.has(S.layers[i].id)) i--; F.at=i>=0?S.layers[i].id:null; F.ai=i+1; }); }
 function normFolders(){
   const cur=S.layers[S.layer];
   S.layers.forEach(l=>{ if(l.folder===undefined) l.folder=null; if(l.folder!=null&&!getF(l.folder)) l.folder=null; });
-  S.folders=S.folders.filter(F=>S.layers.some(l=>l.folder===F.id));
   const out=[], done=new Set();
   S.layers.forEach(l=>{ if(l.folder==null) out.push(l); else if(!done.has(l.folder)){ done.add(l.folder); S.layers.forEach(m=>{ if(m.folder===l.folder) out.push(m); }); } });
   if(out.some((x,i)=>x!==S.layers[i])){ S.layers=out; if(cur) S.layer=out.indexOf(cur); }
+  // 폴더 목록을 아래→위 자리 순으로 정렬 (빈 폴더는 그 틈 바로 아래 취급, 같은 자리끼리는 원래 순서 유지 → 방금 빈 폴더는 원래 위아래 그대로)
+  S.folders=S.folders.map((F,i)=>{ const [a,b]=fRange(F.id); return [b>=a?a:a-.5,i,F]; }).sort((x,y)=>x[0]-y[0]||x[1]-y[1]).map(x=>x[2]);
+  S.folders.forEach(F=>{ const a=fRange(F.id)[0]; F.at=a>0?S.layers[a-1].id:null; F.ai=a; });  // 위치 기록 (나중에 비게 되면 이 자리에 남음)
   if(S.selF!=null&&!getF(S.selF)) S.selF=null;
-  if(S.selF!=null){ const b=fRange(S.selF)[1]; if(S.layers[S.layer].folder!==S.selF) S.layer=b; }
+  if(S.selF!=null){ const [a,b]=fRange(S.selF); if(b>=a&&S.layers[S.layer].folder!==S.selF) S.layer=b; }
 }
 function units(){ const u=[]; for(let i=0;i<S.layers.length;){ const f=S.layers[i].folder; let j=i+1; if(f!=null) while(j<S.layers.length&&S.layers[j].folder===f) j++; u.push(S.layers.slice(i,j)); i=j; } return u; }
-function moveFolder(id,d){ const u=units(), k=u.findIndex(x=>x[0].folder===id), k2=k+d; if(k<0||k2<0||k2>=u.length) return;
-  structural(()=>{ const cur=L(); [u[k],u[k2]]=[u[k2],u[k]]; S.layers=u.flat(); S.layer=S.layers.indexOf(cur); }); }
-function selectFolder(id){ const b=fRange(id)[1]; if(b<0) return; S.selF=id; S.layer=b; buildTimeline(); syncLayerPanel(); buildFxPanel(); requestRender(); }
+function unitsE(){ const em=emptyMap(), out=[], pe=k=>{ const a=em.get(k); if(a) for(let i=a.length-1;i>=0;i--) out.push({F:a[i],ls:[]}); };  // 아래부터: 묶음 + 빈 폴더
+  pe(0); let k=0; units().forEach(ls=>{ out.push({F:ls[0].folder!=null?getF(ls[0].folder):null,ls}); k+=ls.length; pe(k); }); return out; }
+function moveFolder(id,d){ const u=unitsE(), k=u.findIndex(x=>x.F&&x.F.id===id), k2=k+d; if(k<0||k2<0||k2>=u.length) return;
+  structural(()=>{ const cur=L(); [u[k],u[k2]]=[u[k2],u[k]]; S.layers=[]; let last=null; const ord=[];
+    u.forEach(x=>{ if(x.F) ord.push(x.F); if(x.ls.length){ S.layers.push(...x.ls); last=x.ls[x.ls.length-1].id; } else { x.F.at=last; x.F.ai=S.layers.length; } });
+    S.folders=ord.concat(S.folders.filter(F=>!ord.includes(F))); S.layer=Math.max(0,S.layers.indexOf(cur)); }); }
+function selectFolder(id){ if(!getF(id)) return; const [a,b]=fRange(id); S.selF=id; if(b>=a) S.layer=b; buildTimeline(); syncLayerPanel(); buildFxPanel(); requestRender(); }
 function selRef(r){ if(typeof r==='string') selectFolder(+r.slice(1)); else selectLayer(r); }
 function groupLayer(){ const l=L(); if(!l) return; if(S.selF!=null||l.folder!=null){ toast('폴더 안에 폴더는 만들 수 없어요'); return; }
   structural(()=>{ const F=newFolder(); S.folders.push(F); l.folder=F.id; S.selF=F.id; }); }
@@ -2429,12 +2454,15 @@ function newFolderBtn(){ const l=L(); if(!l) return; if(l.folder==null&&S.selF==
   structural(()=>{ const b=fRange(S.selF!=null?S.selF:l.folder)[1], n=newLayer(), F=newFolder(); S.folders.push(F); n.folder=F.id; S.layers.splice(b+1,0,n); S.layer=b+1; S.selF=F.id; }); }
 function ungroup(id){ structural(()=>{ S.layers.forEach(l=>{ if(l.folder===id) l.folder=null; }); S.folders=S.folders.filter(F=>F.id!==id); if(S.selF===id) S.selF=null; }); }
 function delFolder(id){ if(S.layers.every(l=>l.folder===id)){ toast('레이어가 하나는 남아 있어야 해요'); return; }
-  structural(()=>{ const a=fRange(id)[0]; S.layers=S.layers.filter(l=>l.folder!==id); S.folders=S.folders.filter(F=>F.id!==id); S.selF=null; S.layer=Math.max(0,Math.min(a,S.layers.length-1)); }); }
-function dupFolder(id){ structural(()=>{ const F=getF(id), [a,b]=fRange(id), N2=newFolder(F.name+' 복사'); Object.assign(N2,{visible:F.visible,opacity:F.opacity,blend:F.blend,open:F.open,effects:JSON.parse(JSON.stringify(F.effects))}); fxChanged(N2); S.folders.push(N2);
+  structural(()=>{ const [a,b]=fRange(id), emp=b<a; if(!emp) keepEmpties(S.layers.slice(a,b+1)); S.layers=S.layers.filter(l=>l.folder!==id); S.folders=S.folders.filter(F=>F.id!==id); S.selF=null; S.layer=Math.max(0,Math.min(emp?S.layer:a,S.layers.length-1)); }); }
+function dupFolder(id){ structural(()=>{ const F=getF(id), [a,b]=fRange(id), N2=newFolder(F.name+' 복사'); Object.assign(N2,{visible:F.visible,opacity:F.opacity,blend:F.blend,open:F.open,effects:JSON.parse(JSON.stringify(F.effects))}); fxChanged(N2);
+  if(b<a){ N2.at=F.at; N2.ai=F.ai; S.folders.splice(S.folders.indexOf(F)+1,0,N2); S.selF=N2.id; return; }  // 빈 폴더 복제: 바로 위에
+  S.folders.push(N2);
   const cp=S.layers.slice(a,b+1).map(s=>{ const l=newLayer(s.name); Object.assign(l,{visible:s.visible,opacity:s.opacity,blend:s.blend,clip:!!s.clip,folder:N2.id,effects:JSON.parse(JSON.stringify(s.effects))}); l.cels=s.cels.map(c=>{ if(!isCel(c)) return c; const n=newCel(); n.getContext('2d').drawImage(c,0,0); return n; }); fxChanged(l); return l; });
-  S.layers.splice(b+1,0,...cp); S.layer=b+cp.length; S.selF=N2.id; }); }
-function moveToFolder(li,id){ structural(()=>{ const l=S.layers[li]; S.layers.splice(li,1); l.folder=id; const b=fRange(id)[1]; S.layers.splice(b+1,0,l); S.layer=b+1; S.selF=null; getF(id).open=true; }); }
-function unFolder(li){ structural(()=>{ const l=S.layers[li], id=l.folder; S.layers.splice(li,1); l.folder=null; const b=fRange(id)[1], at=b<0?li:b+1; S.layers.splice(at,0,l); S.layer=at; S.selF=null; }); }
+  const top=S.layers[b]; S.folders.forEach(E=>{ if(E.at===top.id&&fEmpty(E)) E.at=cp[cp.length-1].id; }); S.layers.splice(b+1,0,...cp); S.layer=b+cp.length; S.selF=N2.id; }); }
+function emptiesOver(F){ if(!F||!fEmpty(F)) return []; const E=emptiesAt(fGap(F)); return E.slice(0,E.indexOf(F)); }  // 같은 틈에서 F보다 위에 보이는 빈 폴더
+function moveToFolder(li,id){ structural(()=>{ const l=S.layers[li]; keepEmpties([l]); S.layers.splice(li,1); const over=emptiesOver(getF(id)); l.folder=id; const b=fRange(id)[1]; S.layers.splice(b+1,0,l); over.forEach(E=>E.at=l.id); S.layer=b+1; S.selF=null; getF(id).open=true; }); }
+function unFolder(li){ structural(()=>{ const l=S.layers[li], id=l.folder; keepEmpties([l]); S.layers.splice(li,1); l.folder=null; const b=fRange(id)[1], at=b<0?li:b+1; S.layers.splice(at,0,l); S.layer=at; S.selF=null; }); }
 /* ---- 레이어 · 폴더 드래그 (포토샵식) ----
    레이어: 폴더 행 가운데·아래 → 폴더 맨 위로 들어감, 폴더 행 위쪽 → 폴더 바로 위(밖),
    레이어 사이 → 그 자리(그 레이어와 같은 폴더), 폴더의 맨 아래 레이어 아래쪽 끝 → 폴더 밖 아래.
@@ -2459,7 +2487,7 @@ function ldTarget(src,rows,y){
   if(typeof ref==='string'){  // 폴더 행 위
     const id=+ref.slice(1), F=getF(id), [a,b]=fRange(id);
     if(fr<.3) return {at:b+1,fo:null,row,mode:'above',indent:false};
-    if(!F.open&&fr>.7) return {at:a,fo:null,row,mode:'below',indent:false};
+    if((!F.open||b<a)&&fr>.7) return {at:a,fo:null,row,mode:'below',indent:false};
     return {at:b+1,fo:id,row,mode:'into',indent:false};
   }
   const l=S.layers[ref];
@@ -2469,16 +2497,35 @@ function ldTarget(src,rows,y){
 }
 function ldApply(src,t){
   if(!t) return;
+  const rowF=t.row&&t.row.dataset.fid!=null?getF(+t.row.dataset.fid):null, rowE=rowF&&fEmpty(rowF)?rowF:null;
+  const rowIn=!rowF&&t.row&&t.row.dataset.li!=null&&S.layers[+t.row.dataset.li].folder!=null;  // 폴더 안 레이어 행
+  // 드롭 자리(옮길 것을 빼낸 뒤의 틈 k)의 빈 폴더 중 옮긴 것보다 위에 보여야 하는 것들
+  const overAt=(k,skip)=>{ const E=emptiesAt(k).filter(x=>x!==skip);
+    if(rowE){ const i=E.indexOf(rowE); return E.slice(0,t.mode==='below'?i+1:i); }
+    return t.mode==='above'&&!rowIn?E:[]; };
   if(typeof src==='string'){
-    const id=+src.slice(1), [a,b]=fRange(id), n=b-a+1; let at=t.at;
-    if(at>=a&&at<=b+1) return;  // 제자리
-    structural(()=>{ const cur=L(), blk=S.layers.splice(a,n); if(at>a) at-=n; S.layers.splice(at,0,...blk); S.layer=S.layers.indexOf(cur); S.selF=id; });
+    const id=+src.slice(1), F=getF(id), [a,b]=fRange(id), n=b-a+1; let at=t.at;
+    if(n<=0){  // 빈 폴더 옮기기: 틈만 바꿈
+      if(rowE===F) return;
+      structural(()=>{ const over=overAt(at,F), others=emptiesAt(at).filter(x=>x!==F); F.at=at>0?S.layers[at-1].id:null; F.ai=at;
+        S.folders.splice(S.folders.indexOf(F),1);
+        const ix=over.length?Math.min(...over.map(x=>S.folders.indexOf(x))):others.length?Math.max(...others.map(x=>S.folders.indexOf(x)))+1:S.folders.length;
+        S.folders.splice(ix,0,F); S.selF=id; });
+      return;
+    }
+    if(at>=a&&at<=b+1&&!emptiesAt(a).length&&!emptiesAt(b+1).length) return;  // 제자리
+    structural(()=>{ const cur=L(); keepEmpties(S.layers.slice(a,b+1)); const blk=S.layers.splice(a,n); if(at>b) at-=n; else if(at>a) at=a; const over=overAt(at); S.layers.splice(at,0,...blk); S.layer=S.layers.indexOf(cur); S.selF=id; over.forEach(E=>E.at=blk[n-1].id); });
     return;
   }
   const l=S.layers[src]; let at=t.at;
-  if((at===src||at===src+1)&&t.fo===l.folder) return;  // 제자리
+  if((at===src||at===src+1)&&t.fo===l.folder&&!emptiesAt(src).length&&!emptiesAt(src+1).length) return;  // 제자리
   if(t.fo!=null&&t.fo===l.folder&&S.layers.filter(x=>x.folder===t.fo).length===1) return;
-  structural(()=>{ S.layers.splice(src,1); if(at>src) at--; l.folder=t.fo; S.layers.splice(at,0,l); S.layer=at; S.selF=null; if(t.fo!=null) getF(t.fo).open=true; });
+  // 폴더의 마지막 레이어를 빼면 빈 폴더가 그 자리에 남아요. 같은 자리에 다시 놓일 때는 끈 행이 폴더보다 아래면 폴더가 위로
+  const of=l.folder, emptied=of!=null&&t.fo!==of&&S.layers.filter(x=>x.folder===of).length===1;
+  const rowPos=rowF?(rowE?fGap(rowE)-.5:fRange(rowF.id)[0]):(t.row?+t.row.dataset.li:src+1);
+  const folderOver=rowF&&rowF.id===of?t.mode==='below':!(rowPos>src);
+  structural(()=>{ keepEmpties([l]); S.layers.splice(src,1); if(at>src) at--; const over=overAt(at,emptied?getF(of):null); l.folder=t.fo; S.layers.splice(at,0,l); S.layer=at; S.selF=null; if(t.fo!=null) getF(t.fo).open=true;
+    over.forEach(E=>E.at=l.id); if(emptied&&at===src&&folderOver) getF(of).at=l.id; });
 }
 function ldMark(t,box){
   let m=$('layerDropMark'); if(!m){ m=document.createElement('div'); m.id='layerDropMark'; document.body.append(m); }
@@ -2538,7 +2585,7 @@ function openFxDlg(li,ei){
   $('fxPreview').checked=true; $('fxModal').hidden=false; buildFxDlg(); $('fxOk').focus();
 }
 function fxApply(){ const l=T(fxDlg.li); l.effects=fxDlg.preview?fxDlg.work:JSON.parse(fxDlg.orig); fxChanged(l); requestRender(); fxThumb(); }
-function fxThumb(){ if(!fxDlg) return; const l=T(fxDlg.li), c=$('fxdThumb'), x=c.getContext('2d'); x.clearRect(0,0,132,132); const sc=Math.min(132/S.W,132/S.H), w=S.W*sc, h=S.H*sc; let src=null; if(typeof fxDlg.li==='string'){ const [a,b]=fRange(l.id); if(b>=0) src=groupOut(l,a,b,S.cur,false); } else { const cel=resolve(l,S.cur); if(cel) src=layerOut(l,cel,S.cur); } if(src) x.drawImage(src,(132-w)/2,(132-h)/2,w,h);
+function fxThumb(){ if(!fxDlg) return; const l=T(fxDlg.li), c=$('fxdThumb'), x=c.getContext('2d'); x.clearRect(0,0,132,132); const sc=Math.min(132/S.W,132/S.H), w=S.W*sc, h=S.H*sc; let src=null; if(typeof fxDlg.li==='string'){ const [a,b]=fRange(l.id); if(b>=a) src=groupOut(l,a,b,S.cur,false); } else { const cel=resolve(l,S.cur); if(cel) src=layerOut(l,cel,S.cur); } if(src) x.drawImage(src,(132-w)/2,(132-h)/2,w,h);
   const e=fxDlg.work[fxDlg.sel], k=e&&('cx' in e.v?['cx','cy']:'ox' in e.v?['ox','oy']:null); c.style.cursor=k?'crosshair':''; $('fxdThumbHint').hidden=!k;
   if(k){ const px=(132-w)/2+w*(1+e.v[k[0]]/100)/2, py=(132-h)/2+h*(1+e.v[k[1]]/100)/2; x.lineWidth=1.5; for(const [col,r] of [['#000',6],['#fff',5]]){ x.strokeStyle=col; x.beginPath(); x.arc(px,py,r,0,TAU); x.moveTo(px-10,py); x.lineTo(px+10,py); x.moveTo(px,py-10); x.lineTo(px,py+10); x.stroke(); } } }
 function closeFxDlg(ok){
@@ -2782,10 +2829,12 @@ const BLEND_NAME={'source-over':'보통','lighter':'가산','screen':'스크린'
 let llSig='', llRefs=[];
 function buildLayerList(){
   const box=$('layerList'); if(!box) return;
-  const sig=JSON.stringify([S.layers.map(l=>[l.id,l.name,l.visible,!!l.alock,!!l.clip,l.fxOpen,l.folder,l.effects.map(e=>[e.id,e.type,e.on])]),S.folders.map(F=>[F.id,F.name,F.visible,F.open,F.fxOpen,F.effects.map(e=>[e.id,e.type,e.on])])]);
+  const sig=JSON.stringify([S.layers.map(l=>[l.id,l.name,l.visible,!!l.alock,!!l.clip,l.fxOpen,l.folder,l.effects.map(e=>[e.id,e.type,e.on])]),S.folders.map(F=>[F.id,F.name,F.visible,F.open,F.fxOpen,F.effects.map(e=>[e.id,e.type,e.on]),fEmpty(F)?fGap(F):-1])]);
   if(sig===llSig&&box.children.length&&llRefs.length===S.layers.length&&llRefs.every((x,i)=>x===S.layers[i])){ box.querySelectorAll('.ll-row').forEach(r=>{ const on=r.dataset.fid?S.selF===+r.dataset.fid:(S.selF==null&&+r.dataset.li===S.layer); r.classList.toggle('sel',on); r.setAttribute('aria-selected',on); }); updateLayerThumbs(); return; }
   llSig=sig; llRefs=S.layers.slice(); box.textContent='';
+  const EM=emptyMap();
   for(let li=S.layers.length-1;li>=0;li--){
+    (EM.get(li+1)||[]).forEach(E=>llFolderRow(box,E));  // 빈 폴더
     const l=S.layers[li], row=document.createElement('div'), LF=l.folder!=null?getF(l.folder):null, isSel=li===S.layer&&S.selF==null;
     if(LF){ if(li===S.layers.length-1||S.layers[li+1].folder!==LF.id) llFolderRow(box,LF); if(!LF.open) continue; }
     const isClip=clipOn(li), isBase=!isClip&&clipOn(li+1)&&S.layers[li+1].folder===l.folder;
@@ -2810,6 +2859,7 @@ function buildLayerList(){
     llSubs(grp,l,li);
     box.append(grp);
   }
+  (EM.get(0)||[]).forEach(E=>llFolderRow(box,E));
   updateLayerThumbs();
 }
 function llSubs(grp,l,ref){
@@ -2826,7 +2876,7 @@ function llSubs(grp,l,ref){
 }
 function llFolderRow(box,F){
   const ref='f'+F.id, grp=document.createElement('div'); grp.className='ll-grp fold';
-  const row=document.createElement('div'), isSel=S.selF===F.id, fr=fRange(F.id); row.className='ll-row fold'+(isSel?' sel':'')+(F.visible?'':' hid')+(fr[1]>=0&&clipOn(fr[1]+1)?' cbase':''); row.setAttribute('role','option'); row.setAttribute('aria-selected',isSel); row.dataset.fid=F.id;
+  const row=document.createElement('div'), isSel=S.selF===F.id, fr=fRange(F.id); row.className='ll-row fold'+(isSel?' sel':'')+(F.visible?'':' hid')+(fr[1]>=fr[0]&&clipOn(fr[1]+1)?' cbase':''); row.setAttribute('role','option'); row.setAttribute('aria-selected',isSel); row.dataset.fid=F.id;
   const oc=document.createElement('button'); oc.className='ll-caret'; oc.textContent=F.open?'▾':'▸'; oc.setAttribute('aria-label',F.open?'폴더 접기':'폴더 펼치기'); oc.setAttribute('aria-expanded',!!F.open);
   oc.onclick=ev=>{ ev.stopPropagation(); F.open=!F.open; buildTimeline(); }; oc.ondblclick=ev=>ev.stopPropagation();
   const eye=document.createElement('button'); eye.className='eye'+(F.visible?'':' off'); eye.setAttribute('aria-label',F.visible?'폴더 숨기기':'폴더 보이기'); eye.innerHTML=F.visible?EYE_ON:EYE_OFF;
@@ -3980,10 +4030,12 @@ async function exportPSD(){
       recs.push(pixLayer(`셀 ${String(k.no).padStart(2,'0')} · ${k.f+1}${sp>1?'-'+(k.f+sp):''}f`,cnv,k.c===shown)); }
     const g=groupOpen(l.name,l.visible,PSD_BLEND[l.blend]||'norm',Math.round(l.opacity*255),false); g.clip=!!clip; recs.push(g); };
   { const bgc=BG[S.canvasBg]||(/^#/.test(S.canvasBg)?S.canvasBg:'#000'); cx.fillStyle=bgc; cx.fillRect(0,0,W,H); recs.push(pixLayer('배경',cnv,true)); }
-  for(let li=0;li<S.layers.length;){ const l=S.layers[li], F=l.folder!=null?getF(l.folder):null;
+  const EM=emptyMap(), emptyGrp=k=>(EM.get(k)||[]).slice().reverse().forEach(E=>{ recs.push(groupEnd()); recs.push(groupOpen(E.name,E.visible,'pass',Math.round(E.opacity*255),true)); });  // 빈 폴더 → 빈 그룹
+  for(let li=0;li<S.layers.length;){ emptyGrp(li); const l=S.layers[li], F=l.folder!=null?getF(l.folder):null;
     if(!F){ addLayer(l,clipOn(li)); li++; continue; }
     let j=li; while(j+1<S.layers.length&&S.layers[j+1].folder===F.id) j++;
     recs.push(groupEnd()); for(let k=li;k<=j;k++) addLayer(S.layers[k],clipOn(k)); recs.push(groupOpen(F.name,F.visible,'pass',Math.round(F.opacity*255),true)); li=j+1; }
+  emptyGrp(S.layers.length);
   // 레이어 정보
   const li=new BW(); li.i16(recs.length); const chData=[];
   for(const r of recs){
@@ -4126,7 +4178,7 @@ $('newForm').addEventListener('submit',e=>{
 });
 function newProject(w,h,n){
   setPlaying(false); S.W=w; S.H=h; S.N=n; S.rFull=true; resetBuffers();
-  S.layers=[]; S.layers.push(newLayer('레이어 1')); S.layer=0; S.cur=0; undo.length=0; redo.length=0;
+  S.layers=[]; S.folders=[]; S.selF=null; S.layers.push(newLayer('레이어 1')); S.layer=0; S.cur=0; undo.length=0; redo.length=0;
   S.isSample=false; $('sampleNote').hidden=true; S.zoom=0; applyZoom(); refreshAll(); dirty(); setDoc(null);
 }
 
@@ -4301,7 +4353,7 @@ $('fileImport').onchange=async e=>{
   if(!list.length) return;
   if(stImporting){ stImporting=false; S.isSample=true; } hideStart();
   let imgs; try{ imgs=await Promise.all(list.map(f=>loadImg(URL.createObjectURL(f)))); }catch(_){ toast('이미지를 읽지 못했어요'); return; }
-  if(S.isSample){ S.W=imgs[0].naturalWidth; S.H=imgs[0].naturalHeight; S.N=Math.max(1,imgs.length); resetBuffers(); S.layers=[]; S.layer=-1; S.cur=0; undo.length=0; redo.length=0; S.zoom=0; applyZoom(); S.isSample=false; $('sampleNote').hidden=true; }
+  if(S.isSample){ S.W=imgs[0].naturalWidth; S.H=imgs[0].naturalHeight; S.N=Math.max(1,imgs.length); resetBuffers(); S.layers=[]; S.folders=[]; S.selF=null; S.layer=-1; S.cur=0; undo.length=0; redo.length=0; S.zoom=0; applyZoom(); S.isSample=false; $('sampleNote').hidden=true; }
   else pushUndo(snap());
   if(imgs.length>S.N) addFrames(imgs.length-S.N);
   const l=newLayer('불러온 PNG');
@@ -4316,7 +4368,7 @@ const BLENDS=['source-over','lighter','screen','multiply','overlay','color-dodge
 function desFx(list){ return (list||[]).filter(e=>FX[e.type]).map(e=>{ if(e.type==='gradientMap'&&e.v&&e.v.c1&&!e.v.grad) e.v.grad={stops:[{p:0,c:e.v.c1},{p:.5,c:e.v.c2},{p:1,c:e.v.c3}]}; const n=newFx(e.type); n.on=e.on!==false; n.open=false; Object.keys(n.v).forEach(k=>{ if(e.v&&k in e.v) n.v[k]=e.v[k]; }); if(e.k){ n.k={}; for(const p in e.k) if(p in n.v&&Array.isArray(e.k[p])) n.k[p]=e.k[p]; } return n; }); }
 function serialize(){
   return {app:'fx-flipbook',v:2,W:S.W,H:S.H,N:S.N,fps:S.fps,cur:S.cur,layer:S.layer,rA:S.rA,rB:S.rB,rFull:S.rFull,
-    folders:S.folders.map(F=>({id:F.id,name:F.name,visible:F.visible,opacity:F.opacity,blend:F.blend,open:F.open,effects:F.effects.map(serFx)})),
+    folders:S.folders.map(F=>({id:F.id,name:F.name,visible:F.visible,opacity:F.opacity,blend:F.blend,open:F.open,effects:F.effects.map(serFx),gap:fEmpty(F)?fGap(F):undefined})),
     layers:S.layers.map(l=>({name:l.name,visible:l.visible,alock:l.alock||undefined,clip:l.clip||undefined,opacity:l.opacity,blend:l.blend,folder:l.folder??undefined,effects:l.effects.map(serFx),
       cels:l.cels.map(c=>isCel(c)?c.toDataURL('image/png'):c)}))};
 }
@@ -4326,7 +4378,7 @@ async function deserialize(o){
   if(!Array.isArray(o.layers)||!o.layers.length||!(o.N>0)) throw new Error('bad');
   setPlaying(false); S.W=o.W|0; S.H=o.H|0; S.N=o.N|0; resetBuffers();
   const layers=[], folders=[], fids=new Map();
-  for(const d of (Array.isArray(o.folders)?o.folders:[])){ const F=newFolder(String(d.name||'폴더')); F.visible=d.visible!==false; F.opacity=+d.opacity>=0?+d.opacity:1; F.blend=BLENDS.includes(d.blend)?d.blend:'source-over'; F.open=d.open!==false; F.effects=desFx(d.effects); fxChanged(F); fids.set(d.id,F.id); folders.push(F); }
+  for(const d of (Array.isArray(o.folders)?o.folders:[])){ const F=newFolder(String(d.name||'폴더')); F.visible=d.visible!==false; F.opacity=+d.opacity>=0?+d.opacity:1; F.blend=BLENDS.includes(d.blend)?d.blend:'source-over'; F.open=d.open!==false; F.effects=desFx(d.effects); fxChanged(F); if(d.gap!=null) F._gap=d.gap|0; fids.set(d.id,F.id); folders.push(F); }
   for(const d of o.layers){
     const l=newLayer(String(d.name||'레이어')); l.visible=d.visible!==false; l.opacity=+d.opacity>=0?+d.opacity:1;
     l.blend=['source-over','lighter','screen','multiply','overlay','color-dodge'].includes(d.blend)?d.blend:'source-over';
@@ -4336,6 +4388,7 @@ async function deserialize(o){
     layers.push(l);
   }
   S.rFull=o.rFull!==false; S.rA=o.rA|0; S.rB=o.rB==null?S.N-1:o.rB|0;
+  folders.forEach(F=>{ if(F._gap==null) return; const k=Math.max(0,Math.min(F._gap,layers.length)); F.at=k>0?layers[k-1].id:null; F.ai=k; delete F._gap; });  // 빈 폴더 자리
   S.layers=layers; S.folders=folders; S.selF=null; S.cur=Math.min(o.cur|0,S.N-1); S.layer=Math.min(Math.max(0,o.layer|0),S.layers.length-1);
   if(o.fps){ $('fps').value=o.fps; $('fps').dispatchEvent(new Event('input')); }
   undo.length=0; redo.length=0; S.isSample=false; $('sampleNote').hidden=true; S.zoom=0; hideStart(); applyZoom(); refreshAll();
@@ -4365,7 +4418,7 @@ function toast(msg){ const t=$('toast'); t.textContent=msg; t.hidden=false; clea
 
 /* ================= 예시: 에너지 버스트 (3 레이어) ================= */
 function buildSample(){
-  S.W=256; S.H=256; S.N=12; resetBuffers(); S.layers=[];
+  S.W=256; S.H=256; S.N=12; resetBuffers(); S.layers=[]; S.folders=[]; S.selF=null;
   const cx=128, cy=128, N=S.N; let sd=7; const rnd=()=>((sd=(sd*16807)%2147483647)/2147483647);
   const sparks=Array.from({length:14},()=>({a:rnd()*TAU,sp:.7+rnd()*.6,len:.5+rnd()*.6}));
   const ring=newLayer('링'); ring.blend='lighter';
